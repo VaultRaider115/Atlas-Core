@@ -345,6 +345,7 @@ Las pruebas de aislamiento deben utilizar PostgreSQL real o un entorno equivalen
 - [ADR-002 — Multi-tenant Isolation](decisions/ADR-002-multi-tenant-isolation.md)
 - [ADR-003 — Role per Membership](decisions/ADR-003-role-per-membership.md)
 - [ADR-004 — Organization Suspension](decisions/ADR-004-organization-suspension.md)
+- [ADR-005 — CRUD administrativo](decisions/ADR-005-administrative-crud.md)
 
 ## 18. Estado de seguridad
 
