@@ -192,12 +192,13 @@ Las pruebas de seguridad deberán ejecutarse con un rol de base de datos equival
 - ADR-002: Aislamiento multi-tenant de datos.
 - ADR-003: Un rol por membresía.
 - ADR-004: Suspensión de organizaciones.
+- ADR-005: CRUD administrativo como primera entrega.
 
 ## 13. Estado de la arquitectura
 
-Este documento describe la arquitectura prevista para Atlas. Las decisiones aceptadas se encuentran registradas en sus ADR correspondientes.
+La arquitectura y el diseño de software están completos. El repositorio está terminado con el alcance definido en [ADR-005](decisions/ADR-005-administrative-crud.md): el CRUD administrativo.
 
-Los mecanismos técnicos que aún no han sido implementados o validados deberán considerarse pendientes hasta contar con pruebas que demuestren su funcionamiento.
+Los controles de seguridad descritos en este documento y en [SECURITY.md](SECURITY.md) no forman parte de esta entrega y quedan como trabajo posterior.
 
 ## Flujo de trabajo de una solicitud protegida
 
