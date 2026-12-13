@@ -1,7 +1,7 @@
 use crate::common::{Repo, Repository};
 use crate::user::UserModel;
 
-use sqlx::{Postgres, QueryBuilder, Row, query, query_as};
+use sqlx::{Postgres, QueryBuilder, query, query_as};
 use std::sync::Arc;
 use tracing::instrument;
 
@@ -14,24 +14,6 @@ impl UserRepo {
     #[allow(clippy::needless_pass_by_value)]
     pub fn new(repository: Arc<Repo>) -> Self {
         UserRepo { repo: repository }
-    }
-
-    #[instrument(err)]
-    pub async fn get_by_email(&self, correo: &str) -> Result<(String, String), UserRepoError> {
-        let consulta = "SELECT email_ciphertext, password_hash FROM users WHERE email_hmac = $1";
-
-        let result = query(consulta)
-            .bind(correo)
-            .fetch_optional(self.repo.get_pool())
-            .await?;
-
-        match result {
-            Some(row) => Ok((
-                row.try_get("email_ciphertext")?,
-                row.try_get("password_hash")?,
-            )),
-            None => Err(UserRepoError::UserNotFound),
-        }
     }
 }
 

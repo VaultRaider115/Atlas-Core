@@ -11,6 +11,7 @@ pub struct UserModel {
     email_hmac: String,
     password_hash: String,
     status: String,
+    created_by: Uuid,
 }
 
 impl UserModel {
@@ -23,6 +24,7 @@ impl UserModel {
             email_hmac: String::new(),
             password_hash: String::new(),
             status: String::new(),
+            created_by: Uuid::new_v4(),
         }
     }
 
@@ -77,6 +79,14 @@ impl UserModel {
     pub fn set_status(&mut self, value: &str) {
         self.status = value.to_owned();
     }
+
+    pub fn get_created_by(&self) -> &Uuid {
+        &self.created_by
+    }
+
+    pub fn set_created_by(&mut self, created_by: &Uuid) {
+        self.created_by = created_by.to_owned();
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -85,6 +95,7 @@ pub struct UserDTO {
     pub email: String,
     pub first_name: String,
     pub last_name: String,
+    pub created_by: Uuid,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -94,10 +105,5 @@ pub struct UserDTOCreate {
     pub first_name: String,
     pub last_name: String,
     pub status: String,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-pub struct LoginDTO {
-    pub email: String,
-    pub password: String,
+    pub created_by: Uuid,
 }

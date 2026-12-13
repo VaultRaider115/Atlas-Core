@@ -1,7 +1,7 @@
 use crate::common::{Repository, Service, ServiceG};
 use crate::security::{
     Argon2IdError, EncryptionError, HMACError, decrypt_email, encrypt_email, hash_password,
-    sign_email, verify_password,
+    sign_email,
 };
 use crate::user::{UserDTO, UserDTOCreate, UserModel, UserRepo, UserRepoError};
 use uuid::Uuid;
@@ -14,19 +14,6 @@ pub struct UserService {
 impl UserService {
     pub fn new(servicio: Service<UserRepo>) -> UserService {
         UserService { service: servicio }
-    }
-}
-
-impl UserService {
-    pub async fn login(&self, email: &str, password: &str) -> Result<bool, UserServiceError> {
-        let (_, password_hash) = self
-            .service
-            .repo()
-            .get_by_email(&sign_email(email)?)
-            .await?;
-
-        let result = verify_password(password, &password_hash)?;
-        Ok(result)
     }
 }
 
@@ -60,6 +47,7 @@ impl ServiceG for UserService {
                 email: decrypt_email(user.get_email_ciphertext())?,
                 first_name: user.get_first_name().to_string(),
                 last_name: user.get_last_name().to_string(),
+                created_by: *user.get_created_by(),
             };
             vector.push(dto);
         }
@@ -73,6 +61,7 @@ impl ServiceG for UserService {
             email: decrypt_email(result.get_email_ciphertext())?,
             first_name: result.get_first_name().to_string(),
             last_name: result.get_last_name().to_string(),
+            created_by: *result.get_created_by(),
         })
     }
 
