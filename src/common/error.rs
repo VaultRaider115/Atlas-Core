@@ -24,7 +24,7 @@ impl RepoError {
             if db.is_unique_violation() {
                 return RepoError::Conflict;
             }
-            if db.is_foreign_key_violation() {
+            if db.is_foreign_key_violation() || db.is_check_violation() {
                 return RepoError::InvalidReference;
             }
         }

@@ -10,7 +10,10 @@ impl IntoResponse for OrgServiceError {
         let status = match self {
             OrgServiceError::EmptyName => StatusCode::BAD_REQUEST,
             OrgServiceError::Repository(OrgRepoError::OrgNotFound) => StatusCode::NOT_FOUND,
-            OrgServiceError::Repository(OrgRepoError::NoFieldsToUpdate) => StatusCode::BAD_REQUEST,
+            OrgServiceError::Repository(OrgRepoError::NoFieldsToUpdate)
+            | OrgServiceError::Repository(OrgRepoError::InvalidReference) => {
+                StatusCode::BAD_REQUEST
+            }
             OrgServiceError::Repository(OrgRepoError::NameTaken) => StatusCode::CONFLICT,
             OrgServiceError::Repository(OrgRepoError::Database(_)) => {
                 StatusCode::INTERNAL_SERVER_ERROR

@@ -1,6 +1,6 @@
 use crate::common::{Route, TaskState};
 use crate::task::{create, delete, get_all, get_by_id, update};
-use axum::{routing::get, Router};
+use axum::{Router, routing::get};
 
 pub struct TaskRoutes;
 

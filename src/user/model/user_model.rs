@@ -11,7 +11,9 @@ pub struct UserModel {
     email_hmac: String,
     password_hash: String,
     status: String,
-    created_by: Uuid,
+    created_by: Option<Uuid>,
+    global_role_id: Uuid,
+    global_role: String,
 }
 
 impl UserModel {
@@ -24,7 +26,9 @@ impl UserModel {
             email_hmac: String::new(),
             password_hash: String::new(),
             status: String::new(),
-            created_by: Uuid::new_v4(),
+            created_by: None,
+            global_role_id: Uuid::nil(),
+            global_role: String::new(),
         }
     }
 
@@ -80,22 +84,36 @@ impl UserModel {
         self.status = value.to_owned();
     }
 
-    pub fn get_created_by(&self) -> &Uuid {
-        &self.created_by
+    pub fn get_created_by(&self) -> Option<Uuid> {
+        self.created_by
     }
 
-    pub fn set_created_by(&mut self, created_by: &Uuid) {
-        self.created_by = created_by.to_owned();
+    pub fn set_created_by(&mut self, created_by: Option<Uuid>) {
+        self.created_by = created_by;
+    }
+
+    pub fn get_global_role_id(&self) -> &Uuid {
+        &self.global_role_id
+    }
+
+    pub fn set_global_role_id(&mut self, value: Uuid) {
+        self.global_role_id = value;
+    }
+
+    pub fn get_global_role(&self) -> &str {
+        &self.global_role
     }
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct UserDTO {
     pub id: Uuid,
     pub email: String,
     pub first_name: String,
     pub last_name: String,
-    pub created_by: Uuid,
+    pub created_by: Option<Uuid>,
+    pub global_role_id: Uuid,
+    pub global_role: String,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -105,5 +123,8 @@ pub struct UserDTOCreate {
     pub first_name: String,
     pub last_name: String,
     pub status: String,
-    pub created_by: Uuid,
+    #[serde(default)]
+    pub created_by: Option<Uuid>,
+    #[serde(default)]
+    pub global_role_id: Option<Uuid>,
 }

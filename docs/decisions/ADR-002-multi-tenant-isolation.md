@@ -3,9 +3,11 @@
 - **Estado:** Propuesto
 - **Fecha:** 2026-10-22
 
+> **Nota de actualización:** El modelo compartido con Atlas-Tenant permite que un usuario pertenezca a varias organizaciones, con una membresía por `(user_id, organization_id)`. La frase de "como máximo una organización" quedó reemplazada por ese esquema; el resto del ADR sobre aislamiento multi-tenant sigue vigente.
+
 ## Contexto
 
-Atlas está diseñado como una API multi-tenant en la que cada usuario pertenece como máximo a una organización.
+Atlas está diseñado como una API multi-tenant en la que cada usuario puede pertenecer a varias organizaciones mediante una membresía por organización.
 
 Los recursos de la aplicación, como proyectos y tareas, pertenecen a una organización. Por lo tanto, es necesario garantizar que los usuarios solo puedan acceder a los recursos de la organización a la que pertenecen y para los que cuentan con los permisos correspondientes.
 

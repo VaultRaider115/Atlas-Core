@@ -1,9 +1,9 @@
 use crate::common::{MembershipState, ServiceG};
 use crate::membership::{MembershipDTO, MembershipDTOCreate, MembershipDTOUpdate, ServiceError};
 use axum::{
+    Json,
     extract::{Path, State},
     http::StatusCode,
-    Json,
 };
 use uuid::Uuid;
 

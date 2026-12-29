@@ -13,6 +13,31 @@ impl MembershipService {
     pub fn new(servicio: Service<MembershipRepo>) -> MembershipService {
         MembershipService { service: servicio }
     }
+
+    async fn ensure_role_belongs_to_organization(
+        &self,
+        role_id: Uuid,
+        organization_id: Uuid,
+    ) -> Result<(), ServiceError> {
+        let role_organization_id = self
+            .service
+            .repo()
+            .get_role_organization_id(role_id)
+            .await?;
+        validate_role_organization(role_organization_id, organization_id)
+    }
+}
+
+pub(crate) fn validate_role_organization(
+    role_organization_id: Option<Uuid>,
+    membership_organization_id: Uuid,
+) -> Result<(), ServiceError> {
+    match role_organization_id {
+        Some(organization_id) if organization_id == membership_organization_id => Ok(()),
+        _ => Err(ServiceError::InvalidData(
+            "El rol no pertenece a la organización de la membresía",
+        )),
+    }
 }
 
 impl ServiceG for MembershipService {
@@ -32,6 +57,9 @@ impl ServiceG for MembershipService {
     }
 
     async fn create(&self, data: Self::CreateData) -> Result<(), Self::Error> {
+        self.ensure_role_belongs_to_organization(data.role_id, data.organization_id)
+            .await?;
+
         let mut membership = MembershipModel::new();
         membership.set_user_id(data.user_id);
         membership.set_organization_id(data.organization_id);
@@ -58,6 +86,12 @@ impl ServiceG for MembershipService {
             membership.set_role_id(role_id);
         }
 
+        self.ensure_role_belongs_to_organization(
+            *membership.get_role_id(),
+            *membership.get_organization_id(),
+        )
+        .await?;
+
         self.service.repo().update(id, membership).await?;
         Ok(())
     }
@@ -65,5 +99,33 @@ impl ServiceG for MembershipService {
     async fn delete(&self, id: Uuid) -> Result<(), Self::Error> {
         self.service.repo().delete(id).await?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_role_organization;
+    use crate::common::ServiceError;
+    use uuid::Uuid;
+
+    #[test]
+    fn accepts_role_from_same_organization() {
+        let organization_id = Uuid::new_v4();
+
+        assert!(validate_role_organization(Some(organization_id), organization_id).is_ok());
+    }
+
+    #[test]
+    fn rejects_role_from_another_organization() {
+        let result = validate_role_organization(Some(Uuid::new_v4()), Uuid::new_v4());
+
+        assert!(matches!(result, Err(ServiceError::InvalidData(_))));
+    }
+
+    #[test]
+    fn rejects_nonexistent_role() {
+        let result = validate_role_organization(None, Uuid::new_v4());
+
+        assert!(matches!(result, Err(ServiceError::InvalidData(_))));
     }
 }

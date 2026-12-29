@@ -86,6 +86,8 @@ El flujo es conceptual. Los endpoints públicos y protegidos deben diferenciarse
 
 ### 5.1 JSON Web Tokens (JWT)
 
+La autenticación, el login, la emisión y la validación de JWT pertenecen a Atlas-Tenant (Go), que comparte la base de datos con Atlas-Core. Atlas-Core no expone un endpoint de login ni emite tokens; su API administrativa es pública en esta fase.
+
 La API utilizará JWT como mecanismo de autenticación para solicitudes protegidas, sujeto a la configuración definitiva de la implementación.
 
 El servidor debe validar, como mínimo:
@@ -127,7 +129,9 @@ Si se utiliza una clave simétrica, los servicios capaces de validar tokens y lo
 
 Las contraseñas nunca deben almacenarse en texto plano ni cifrarse de forma reversible para autenticar usuarios.
 
-Se utilizará un algoritmo específico para almacenamiento de contraseñas, como Argon2id o bcrypt, con parámetros adecuados al entorno y a la capacidad del servidor.
+Se utiliza Argon2id con los parámetros configurados en `src/security/argon2id.rs`. Atlas-Tenant verifica el login leyendo los parámetros desde el PHC.
+
+La política compartida con Atlas-Tenant exige UTF-8 válido, normalización NFC y una longitud de entre 15 y 128 caracteres Unicode contados sobre el string NFC. Atlas-Core aplica esta validación antes de hashear en la creación y actualización de usuarios, y calcula el hash sobre los bytes del string NFC.
 
 El proceso de autenticación debe evitar respuestas que permitan determinar fácilmente si una cuenta existe.
 
@@ -355,8 +359,10 @@ Este documento define requisitos y controles previstos para Atlas. No representa
 
 Implementado:
 
-- Hash de contraseñas con Argon2id (`src/security/argon2id.rs`).
+- Hash de contraseñas con Argon2id y política compartida UTF-8/NFC/15–128 caracteres (`src/security/argon2id.rs`, `src/security/password.rs`).
 - Cifrado de correos con AES-256-GCM e índice ciego HMAC-SHA256 para búsqueda (`src/security/aes.rs`, `src/security/hmac.rs`).
+- Roles globales en `users.global_role_id`, validación del rol por organización en membresías y estados de usuario `Active`/`Pending`/`Inactive`.
+- El login y los JWT están delegados en Atlas-Tenant; Atlas-Core no expone `/api/user/login`.
 
 Pendiente (no implementado):
 

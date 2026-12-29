@@ -3,9 +3,11 @@
 - **Estado:** Aceptado
 - **Fecha:** 2026-10-22
 
+> **Nota de actualización:** El modelo compartido con Atlas-Tenant permite que un usuario pertenezca a varias organizaciones, con una membresía por `(user_id, organization_id)`. La regla de un único rol por membresía sigue vigente; lo que cambió es que un usuario puede tener una membresía en cada organización.
+
 ## Contexto
 
-Atlas utiliza un modelo multi-tenant en el que cada usuario pertenece como máximo a una organización mediante una membresía.
+Atlas utiliza un modelo multi-tenant en el que cada usuario puede pertenecer a varias organizaciones mediante una membresía por organización.
 
 Es necesario definir cómo se asignan los roles a los usuarios para controlar sus permisos dentro de la organización.
 

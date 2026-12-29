@@ -8,4 +8,6 @@ pub use error::{RepoError, ServiceError};
 pub use repo::{Repo, Repository};
 pub use routes::Route;
 pub use service::{Service, ServiceG};
-pub use state::{MembershipState, OrgState, PermissionState, ProjectState, RoleState, TaskState, UserState};
+pub use state::{
+    MembershipState, OrgState, PermissionState, ProjectState, RoleState, TaskState, UserState,
+};
