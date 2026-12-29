@@ -63,7 +63,7 @@ En el esquema compartido actual estas restricciones ya existen. Las violaciones 
 
 ## 4. Integridad de `role_permission` por organización
 
-`role_permission` no tiene columna `organization_id` y Atlas-Core no expone CRUD para esa tabla. Para impedir que se asocie un rol con un permiso de otra organización sin cambiar las columnas compartidas, se recomienda un trigger:
+`role_permission` no tiene columna `organization_id`. Atlas-Core expone su CRUD en `/api/role-permission` y valida en el servicio que el rol y el permiso pertenezcan a la misma organización. Para impedir que otro escritor o SQL directo asocie un rol con un permiso de otra organización sin cambiar las columnas compartidas, se recomienda este trigger:
 
 ```sql
 CREATE OR REPLACE FUNCTION enforce_role_permission_same_organization()

@@ -1,8 +1,10 @@
+use crate::global_role::GlobalRoleService;
 use crate::membership::MembershipService;
 use crate::organization::OrgService;
 use crate::permission::PermissionService;
 use crate::project::ProjectService;
 use crate::role::RoleService;
+use crate::role_permission::RolePermissionService;
 use crate::task::TaskService;
 use crate::user::UserService;
 use std::sync::Arc;
@@ -23,6 +25,11 @@ pub struct MembershipState {
 }
 
 #[derive(Debug, Clone)]
+pub struct GlobalRoleState {
+    pub service: Arc<GlobalRoleService>,
+}
+
+#[derive(Debug, Clone)]
 pub struct RoleState {
     pub service: Arc<RoleService>,
 }
@@ -30,6 +37,11 @@ pub struct RoleState {
 #[derive(Debug, Clone)]
 pub struct PermissionState {
     pub service: Arc<PermissionService>,
+}
+
+#[derive(Debug, Clone)]
+pub struct RolePermissionState {
+    pub service: Arc<RolePermissionService>,
 }
 
 #[derive(Debug, Clone)]

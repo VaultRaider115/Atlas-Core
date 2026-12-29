@@ -4,6 +4,23 @@ use crate::permission::{
 };
 use uuid::Uuid;
 
+const MAX_PERMISSION_NAME_LENGTH: usize = 80;
+
+fn validate_name(name: &str) -> Result<&str, ServiceError> {
+    let clean = name.trim();
+    if clean.is_empty() {
+        return Err(ServiceError::InvalidData(
+            "El nombre del permiso es obligatorio",
+        ));
+    }
+    if clean.len() > MAX_PERMISSION_NAME_LENGTH {
+        return Err(ServiceError::InvalidData(
+            "El nombre del permiso no puede superar 80 caracteres",
+        ));
+    }
+    Ok(clean)
+}
+
 #[derive(Debug)]
 pub struct PermissionService {
     pub service: Service<PermissionRepo>,
@@ -32,15 +49,11 @@ impl ServiceG for PermissionService {
     }
 
     async fn create(&self, data: Self::CreateData) -> Result<(), Self::Error> {
-        if data.name.trim().is_empty() {
-            return Err(ServiceError::InvalidData(
-                "El nombre del permiso es obligatorio",
-            ));
-        }
+        let name = validate_name(&data.name)?;
 
         let mut permission = PermissionModel::new();
         permission.set_organization_id(data.organization_id);
-        permission.set_name(data.name.trim());
+        permission.set_name(name);
 
         self.service.repo().create(permission).await?;
         Ok(())
@@ -50,15 +63,10 @@ impl ServiceG for PermissionService {
         let name = data
             .name
             .ok_or(ServiceError::InvalidData("No hay campos para actualizar"))?;
-
-        if name.trim().is_empty() {
-            return Err(ServiceError::InvalidData(
-                "El nombre del permiso es obligatorio",
-            ));
-        }
+        let name = validate_name(&name)?;
 
         let mut permission = self.service.repo().get_by_id(id).await?;
-        permission.set_name(name.trim());
+        permission.set_name(name);
 
         self.service.repo().update(id, permission).await?;
         Ok(())
@@ -67,5 +75,24 @@ impl ServiceG for PermissionService {
     async fn delete(&self, id: Uuid) -> Result<(), Self::Error> {
         self.service.repo().delete(id).await?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_name;
+    use crate::common::ServiceError;
+
+    #[test]
+    fn validates_permission_name_limits() {
+        assert_eq!(validate_name("  project.read  ").unwrap(), "project.read");
+        assert!(matches!(
+            validate_name("   "),
+            Err(ServiceError::InvalidData(_))
+        ));
+        assert!(matches!(
+            validate_name(&"a".repeat(81)),
+            Err(ServiceError::InvalidData(_))
+        ));
     }
 }

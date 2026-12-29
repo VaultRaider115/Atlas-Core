@@ -30,7 +30,7 @@ Errores:
 
 | Código | Causa |
 |---|---|
-| `400 Bad Request` | Datos inválidos, campos vacíos, PATCH sin campos, contraseña fuera de política, estado inválido, rol de membresía de otra organización, referencia inexistente (FK), JSON mal formado o UUID inválido en la ruta. |
+| `400 Bad Request` | Datos inválidos, campos vacíos, correo inválido, nombre demasiado largo, PATCH sin campos, contraseña fuera de política, estado inválido, rol de membresía o combinación rol-permiso de otra organización, referencia inexistente (FK), JSON mal formado o UUID inválido en la ruta. |
 | `404 Not Found` | El recurso no existe. |
 | `409 Conflict` | Violación de unicidad: nombre de organización, correo de usuario, nombre de rol/permiso dentro de una organización o membresía duplicada. |
 | `415 Unsupported Media Type` | Falta `Content-Type: application/json`. |
@@ -46,10 +46,12 @@ Los listados no tienen filtros ni paginación: devuelven todas las filas.
 | Recurso | Ruta base | Crear | Actualizar | Eliminar |
 |---|---|---|---|---|
 | Usuarios | `/api/user` | `POST /` | `PATCH /{id}` | `DELETE /{id}` (baja lógica) |
+| Roles globales | `/api/global-role` | `POST /` | `PATCH /{id}` | `DELETE /{id}` |
 | Organizaciones | `/api/organization` | `POST /` | `PATCH /{id}` | `DELETE /{id}` (suspensión) |
 | Membresías | `/api/membership` | `POST /` | `PATCH /{id}` | `DELETE /{id}` |
 | Roles | `/api/role` | `POST /` | `PATCH /{id}` | `DELETE /{id}` |
 | Permisos | `/api/permission` | `POST /` | `PATCH /{id}` | `DELETE /{id}` |
+| Relaciones rol-permiso | `/api/role-permission` | `POST /` | `PATCH /{role_id}/{permission_id}` | `DELETE /{role_id}/{permission_id}` |
 | Proyectos | `/api/project` | `POST /` | `PATCH /{id}` | `DELETE /{id}` |
 | Tareas | `/api/task` | `POST /` | `PATCH /{id}` | `DELETE /{id}` |
 
@@ -89,7 +91,7 @@ El listado y el detalle devuelven `global_role_id` y el nombre del rol global en
 }
 ```
 
-`email`, `password`, `first_name`, `last_name` y `status` son obligatorios. `created_by` y `global_role_id` son opcionales. Si `status` llega vacío se guarda como `Pending`; si viene informado debe ser `Active`, `Pending` o `Inactive` (se acepta mayúsculas/minúsculas y se guarda la forma canónica). Si `global_role_id` se omite se usa el rol global `cliente`; si se informa debe existir en `global_roles`, de lo contrario devuelve `400`. Los roles globales base `superadmin` y `cliente` deben existir en la base (ver [MIGRATIONS.md](MIGRATIONS.md)).
+`email`, `password`, `first_name`, `last_name` y `status` son obligatorios. `created_by` y `global_role_id` son opcionales. El `email` debe ser una dirección simple válida como la que acepta Atlas-Tenant: sin nombre visible, sin espacios alrededor y sin usuario/dominio vacíos; `first_name` y `last_name` no pueden estar vacíos. Si `status` llega vacío se guarda como `Pending`; si viene informado debe ser `Active`, `Pending` o `Inactive` (se acepta mayúsculas/minúsculas y se guarda la forma canónica). Si `global_role_id` se omite se usa el rol global `cliente`; si se informa debe existir en `global_roles`, de lo contrario devuelve `400`. Los roles globales base `superadmin` y `cliente` deben existir en la base (ver [MIGRATIONS.md](MIGRATIONS.md)).
 
 La contraseña debe ser UTF-8 válido, tener entre 15 y 128 caracteres Unicode contados sobre su forma NFC y se hashea con Argon2id usando el string NFC. El email se cifra con AES-256-GCM (nonce de 12 bytes || ciphertext || tag, hex minúscula) y se indexa con HMAC-SHA256 (hex minúscula). Un email duplicado devuelve `409 Conflict`.
 
@@ -172,7 +174,24 @@ Acepta `user_id`, `organization_id` y `role_id`, todos opcionales. Hay que envia
 
 Borra la fila.
 
-## 7. Roles
+## 7. Roles globales (`global_roles`)
+
+CRUD de los roles de plataforma usados por `users.global_role_id`.
+
+Respuesta:
+
+```json
+{
+  "id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+  "name": "superadmin"
+}
+```
+
+- `GET /api/global-role` y `GET /api/global-role/{id}` listan u obtienen roles globales.
+- `POST /api/global-role` recibe `{"name": "superadmin"}`; el nombre se normaliza con `trim`, no puede estar vacío, admite hasta 80 caracteres y es único (`409` si se repite).
+- `PATCH /api/global-role/{id}` recibe `{"name": "..."}`. `DELETE /api/global-role/{id}` elimina la fila; Atlas-Tenant tolera `superadmin` y su alias `admin`.
+
+## 8. Roles
 
 Respuesta:
 
@@ -193,7 +212,7 @@ Respuesta:
 }
 ```
 
-El nombre se normaliza con `trim` y es único dentro de la organización `(organization_id, name)`; un duplicado devuelve `409`.
+El nombre se normaliza con `trim`, admite hasta 80 caracteres y es único dentro de la organización `(organization_id, name)`; un duplicado devuelve `409`.
 
 ### Actualizar: `PATCH /api/role/{id}`
 
@@ -203,7 +222,7 @@ Solo acepta `name`. La organización no se puede cambiar.
 
 Borra la fila.
 
-## 8. Permisos
+## 9. Permisos
 
 Misma estructura que roles:
 
@@ -215,9 +234,28 @@ Misma estructura que roles:
 }
 ```
 
-`POST /api/permission` requiere `organization_id` y `name`. El nombre es único dentro de la organización `(organization_id, name)`; un duplicado devuelve `409`. `PATCH /api/permission/{id}` solo acepta `name`. `DELETE` borra la fila. La relación `role_permission` no tiene CRUD expuesto en Core; su integridad por organización se refuerza con el SQL documentado en [MIGRATIONS.md](MIGRATIONS.md).
+`POST /api/permission` requiere `organization_id` y `name`. El nombre se normaliza con `trim`, admite hasta 80 caracteres y es único dentro de la organización `(organization_id, name)`; un duplicado devuelve `409`. `PATCH /api/permission/{id}` solo acepta `name`. `DELETE` borra la fila.
 
-## 9. Proyectos
+## 9.1 Relaciones rol-permiso (`role_permission`)
+
+CRUD de la tabla puente que Atlas-Tenant consulta para resolver los permisos de un rol. La clave es compuesta: `(role_id, permission_id)`.
+
+Respuesta y cuerpo de creación:
+
+```json
+{
+  "role_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+  "permission_id": "3fa85f64-5717-4562-b3fc-2c963f66afa7"
+}
+```
+
+- `GET /api/role-permission`: lista todas las relaciones.
+- `GET /api/role-permission/{role_id}/{permission_id}`: obtiene una relación.
+- `POST /api/role-permission`: crea una relación. Valida que el rol y el permiso existan y pertenezcan a la misma organización; si no, devuelve `400`. Una relación duplicada devuelve `409`.
+- `PATCH /api/role-permission/{role_id}/{permission_id}`: recibe `role_id` y/o `permission_id` opcionales para cambiar la clave; vuelve a validar que ambos pertenezcan a la misma organización.
+- `DELETE /api/role-permission/{role_id}/{permission_id}`: borra la relación.
+
+## 10. Proyectos
 
 Respuesta:
 
@@ -252,7 +290,7 @@ Acepta `name`, `description` y `status`. No se puede cambiar `organization_id`. 
 
 Borra la fila.
 
-## 10. Tareas
+## 11. Tareas
 
 Respuesta:
 
@@ -289,7 +327,7 @@ Acepta `project_id`, `title`, `description` y `status`. No se puede cambiar `org
 
 Borra la fila.
 
-## 11. Estado actual
+## 12. Estado actual
 
 El alcance de esta entrega está registrado en [ADR-005](decisions/ADR-005-administrative-crud.md).
 
@@ -297,4 +335,4 @@ El alcance de esta entrega está registrado en [ADR-005](decisions/ADR-005-admin
 - No hay RLS, transacciones de aplicación ni auditoría.
 - `users.status` se valida y normaliza a `Active`, `Pending` o `Inactive`; `status` sigue siendo texto libre en proyectos y tareas. En organizaciones es booleano.
 - Una referencia foránea inexistente devuelve `400`. Una violación de unicidad devuelve `409` en todos los recursos, incluidos los correos duplicados de usuarios.
-- El nombre de roles y permisos es único por organización y la membresía valida que el rol pertenezca a la organización. La API de membresías no expone `status`, a diferencia de lo descrito en [DATA-MODEL.md](DATA-MODEL.md).
+- El nombre de roles y permisos es único por organización y la membresía valida que el rol pertenezca a la organización. Las relaciones `role_permission` se administran por API y validan que rol y permiso pertenezcan a la misma organización. La API de membresías no expone `status`, a diferencia de lo descrito en [DATA-MODEL.md](DATA-MODEL.md).
