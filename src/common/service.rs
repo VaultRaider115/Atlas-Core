@@ -27,4 +27,3 @@ pub trait ServiceG {
     async fn update(&self, id: Uuid, data: Self::UpdateData) -> Result<(), Self::Error>;
     async fn delete(&self, id: Uuid) -> Result<(), Self::Error>;
 }
-

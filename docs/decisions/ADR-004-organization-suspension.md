@@ -3,9 +3,11 @@
 - **Estado:** Aceptado
 - **Fecha:** 2026-10-22
 
+> **Nota de actualización:** El modelo compartido con Atlas-Tenant permite que un usuario pertenezca a varias organizaciones, con una membresía por `(user_id, organization_id)`. La política de suspensión de una organización sigue vigente para cada membresía que pertenezca a esa organización.
+
 ## Contexto
 
-Atlas es una API multi-tenant en la que cada usuario pertenece como máximo a una organización mediante una membresía.
+Atlas es una API multi-tenant en la que cada usuario puede pertenecer a varias organizaciones mediante una membresía por organización.
 
 Es necesario disponer de un mecanismo para suspender temporalmente una organización y bloquear el acceso a sus recursos sin eliminar sus datos ni perder sus relaciones con usuarios, proyectos y tareas.
 

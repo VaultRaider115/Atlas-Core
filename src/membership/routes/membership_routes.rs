@@ -1,6 +1,6 @@
 use crate::common::{MembershipState, Route};
 use crate::membership::{create, delete, get_all, get_by_id, update};
-use axum::{routing::get, Router};
+use axum::{Router, routing::get};
 
 pub struct MembershipRoutes;
 

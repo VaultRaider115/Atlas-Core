@@ -4,7 +4,7 @@
 
 Atlas es una API desarrollada en Rust con una arquitectura orientada a la separación de responsabilidades, la seguridad y el mantenimiento a largo plazo.
 
-El sistema utilizará PostgreSQL como base de datos principal y adoptará un modelo multi-tenant en el que cada usuario pertenece como máximo a una organización.
+El sistema utilizará PostgreSQL como base de datos principal y adoptará un modelo multi-tenant en el que cada usuario puede pertenecer a varias organizaciones, con una membresía por organización. Atlas-Core expone el CRUD administrativo y comparte la base de datos con Atlas-Tenant (Go), responsable de la autenticación y de la resolución del contexto tenant.
 
 La arquitectura inicial estará basada en una única aplicación desplegable, con posibilidad de ejecutar varias instancias en el futuro.
 
@@ -103,7 +103,7 @@ El código sigue la separación anterior con un módulo por entidad:
 - `src/<entidad>/handler`: extracción de la solicitud y respuesta HTTP.
 - `src/<entidad>/routes`: rutas de Axum.
 
-`src/common` define los traits y estados compartidos (`Repo`, `Repository`, `Service`, `ServiceG`, `Route`). `src/config` carga `DATABASE_URL`; `src/security` agrupa Argon2id, AES-256-GCM y HMAC-SHA256. `src/main.rs` construye el pool, los servicios y un único router en el puerto 8080.
+`src/common` define los traits y estados compartidos (`Repo`, `Repository`, `Service`, `ServiceG`, `Route`). `src/config` carga `DATABASE_URL`; `src/security` agrupa Argon2id, la política de contraseñas con normalización NFC, AES-256-GCM y HMAC-SHA256. `src/main.rs` construye el pool, los servicios y un único router en el puerto 8080. Atlas-Core no expone login ni emite JWT: esa responsabilidad pertenece a Atlas-Tenant.
 
 ## 5. Flujo de una solicitud protegida
 

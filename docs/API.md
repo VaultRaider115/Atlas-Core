@@ -1,6 +1,8 @@
 # API administrativa de Atlas
 
-Atlas expone un CRUD administrativo para gestionar usuarios, organizaciones, membresías, roles, permisos, proyectos y tareas. Son operaciones de administración sobre los registros; no forman parte de los flujos de uso final de la aplicación. Todas las rutas son públicas: todavía no se emiten ni validan tokens.
+Atlas-Core expone un CRUD administrativo para gestionar usuarios, organizaciones, membresías, roles, permisos, proyectos y tareas. Son operaciones de administración sobre los registros; no forman parte de los flujos de uso final de la aplicación. Todas las rutas son públicas: Core no emite ni valida tokens. El login, la emisión y la validación de JWT pertenecen a Atlas-Tenant.
+
+Atlas-Core no expone `POST /api/user/login` ni ningún otro endpoint de autenticación. Las contraseñas se almacenan con Argon2id usando la misma política que Atlas-Tenant: UTF-8 válido, normalización NFC y entre 15 y 128 caracteres Unicode.
 
 ## Problema que resuelve
 
@@ -28,9 +30,9 @@ Errores:
 
 | Código | Causa |
 |---|---|
-| `400 Bad Request` | Datos inválidos, campos vacíos, PATCH sin campos, referencia inexistente, JSON mal formado o UUID inválido en la ruta. |
+| `400 Bad Request` | Datos inválidos, campos vacíos, PATCH sin campos, contraseña fuera de política, estado inválido, rol de membresía de otra organización, referencia inexistente (FK), JSON mal formado o UUID inválido en la ruta. |
 | `404 Not Found` | El recurso no existe. |
-| `409 Conflict` | Violación de unicidad, por ejemplo un nombre de organización repetido. |
+| `409 Conflict` | Violación de unicidad: nombre de organización, correo de usuario, nombre de rol/permiso dentro de una organización o membresía duplicada. |
 | `415 Unsupported Media Type` | Falta `Content-Type: application/json`. |
 | `422 Unprocessable Entity` | JSON válido con campos faltantes o de tipo incorrecto. |
 | `500 Internal Server Error` | Error de base de datos o de criptografía. |
@@ -64,33 +66,40 @@ Respuesta:
   "id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
   "email": "user@example.com",
   "first_name": "Ada",
-  "last_name": "Lovelace"
+  "last_name": "Lovelace",
+  "created_by": null,
+  "global_role_id": "3fa85f64-5717-4562-b3fc-2c963f66afaa",
+  "global_role": "cliente"
 }
 ```
 
-El listado y el detalle no devuelven `status`.
+El listado y el detalle devuelven `global_role_id` y el nombre del rol global en `global_role`. No devuelven `status`.
 
 ### Crear: `POST /api/user`
 
 ```json
 {
   "email": "user@example.com",
-  "password": "secret",
+  "password": "una contraseña suficientemente larga",
   "first_name": "Ada",
   "last_name": "Lovelace",
-  "status": "Active"
+  "status": "Active",
+  "created_by": "3fa85f64-5717-4562-b3fc-2c963f66afa7",
+  "global_role_id": "3fa85f64-5717-4562-b3fc-2c963f66afab"
 }
 ```
 
-Todas las claves son obligatorias. Si `status` llega vacío, se guarda como `Pending`. El email se cifra con AES-256-GCM y se indexa con HMAC-SHA256. La contraseña se guarda con Argon2id. Un email duplicado devuelve `500`, no `409`.
+`email`, `password`, `first_name`, `last_name` y `status` son obligatorios. `created_by` y `global_role_id` son opcionales. Si `status` llega vacío se guarda como `Pending`; si viene informado debe ser `Active`, `Pending` o `Inactive` (se acepta mayúsculas/minúsculas y se guarda la forma canónica). Si `global_role_id` se omite se usa el rol global `cliente`; si se informa debe existir en `global_roles`, de lo contrario devuelve `400`. Los roles globales base `superadmin` y `cliente` deben existir en la base (ver [MIGRATIONS.md](MIGRATIONS.md)).
+
+La contraseña debe ser UTF-8 válido, tener entre 15 y 128 caracteres Unicode contados sobre su forma NFC y se hashea con Argon2id usando el string NFC. El email se cifra con AES-256-GCM (nonce de 12 bytes || ciphertext || tag, hex minúscula) y se indexa con HMAC-SHA256 (hex minúscula). Un email duplicado devuelve `409 Conflict`.
 
 ### Actualizar: `PATCH /api/user/{id}`
 
-Usa el mismo cuerpo que la creación y también exige todas las claves. Los campos con string vacío no se modifican.
+Usa el mismo cuerpo que la creación. Los campos con string vacío no se modifican. `global_role_id` solo se cambia si viene informado y, al igual que en la creación, se valida que exista en `global_roles`; si se omite, el rol global actual permanece igual. Si se envía una contraseña no vacía se valida y normaliza con la misma política; un `status` informado debe ser uno de los valores permitidos.
 
 ### Eliminar: `DELETE /api/user/{id}`
 
-Marca `status = 'Inactive'`; no borra la fila.
+Marca `status = 'Inactive'` (baja lógica); no borra la fila.
 
 ## 5. Organizaciones
 
@@ -153,11 +162,11 @@ Respuesta:
 }
 ```
 
-Las tres claves son obligatorias.
+Las tres claves son obligatorias. El `role_id` debe existir y pertenecer a la misma `organization_id` de la membresía; de lo contrario devuelve `400`. La combinación `(user_id, organization_id)` es única (`409` si se repite); un usuario puede tener membresías en varias organizaciones.
 
 ### Actualizar: `PATCH /api/membership/{id}`
 
-Acepta `user_id`, `organization_id` y `role_id`, todos opcionales. Hay que enviar al menos uno.
+Acepta `user_id`, `organization_id` y `role_id`, todos opcionales. Hay que enviar al menos uno. Después de aplicar los cambios se valida que el rol pertenezca a la organización resultante de la membresía.
 
 ### Eliminar: `DELETE /api/membership/{id}`
 
@@ -184,6 +193,8 @@ Respuesta:
 }
 ```
 
+El nombre se normaliza con `trim` y es único dentro de la organización `(organization_id, name)`; un duplicado devuelve `409`.
+
 ### Actualizar: `PATCH /api/role/{id}`
 
 Solo acepta `name`. La organización no se puede cambiar.
@@ -204,7 +215,7 @@ Misma estructura que roles:
 }
 ```
 
-`POST /api/permission` requiere `organization_id` y `name`. `PATCH /api/permission/{id}` solo acepta `name`. `DELETE` borra la fila.
+`POST /api/permission` requiere `organization_id` y `name`. El nombre es único dentro de la organización `(organization_id, name)`; un duplicado devuelve `409`. `PATCH /api/permission/{id}` solo acepta `name`. `DELETE` borra la fila. La relación `role_permission` no tiene CRUD expuesto en Core; su integridad por organización se refuerza con el SQL documentado en [MIGRATIONS.md](MIGRATIONS.md).
 
 ## 9. Proyectos
 
@@ -282,8 +293,8 @@ Borra la fila.
 
 El alcance de esta entrega está registrado en [ADR-005](decisions/ADR-005-administrative-crud.md).
 
-- No hay autenticación ni autorización. Cualquier cliente puede llamar a todos los endpoints.
+- No hay autenticación ni autorización en Core. Cualquier cliente puede llamar a todos los endpoints; el login y los JWT pertenecen a Atlas-Tenant.
 - No hay RLS, transacciones de aplicación ni auditoría.
-- `status` es texto libre en usuarios, proyectos y tareas; en organizaciones es booleano.
-- Una referencia foránea inexistente devuelve `400`. Una violación de unicidad devuelve `409` en organizaciones, membresías, roles, permisos, proyectos y tareas, pero `500` en usuarios.
-- La API de membresías no expone `status`, a diferencia de lo descrito en [DATA-MODEL.md](DATA-MODEL.md).
+- `users.status` se valida y normaliza a `Active`, `Pending` o `Inactive`; `status` sigue siendo texto libre en proyectos y tareas. En organizaciones es booleano.
+- Una referencia foránea inexistente devuelve `400`. Una violación de unicidad devuelve `409` en todos los recursos, incluidos los correos duplicados de usuarios.
+- El nombre de roles y permisos es único por organización y la membresía valida que el rol pertenezca a la organización. La API de membresías no expone `status`, a diferencia de lo descrito en [DATA-MODEL.md](DATA-MODEL.md).

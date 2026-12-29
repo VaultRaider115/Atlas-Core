@@ -1,8 +1,5 @@
-use std::env::{
-    VarError,
-    var
-};
-use dotenvy::{dotenv, Error};
+use dotenvy::{Error, dotenv};
+use std::env::{VarError, var};
 use tracing::{info, instrument};
 
 #[derive(thiserror::Error, Debug)]
@@ -30,25 +27,22 @@ pub fn from_env() -> Result<Config, ConfigError> {
     match var("DATABASE_URL") {
         Ok(res) => {
             info!("La variable de entorno a sido cargada correctamente");
-            Ok(Config { database_url: res})
+            Ok(Config { database_url: res })
         }
-        Err(_) => {
-            match dotenv() {
-                Ok(path) => {
-                    info!("La variable de entorno en la ruta: {path:?} a sido cargada correctamente");
-                    match var("DATABASE_URL") {
-                        Ok(res) => {
-                            info!("La variable de entorno en la ruta: {path:?} a sido cargada correctamente");
-                            Ok(Config { database_url: res})}
-                        Err(error ) => {
-                            Err(ConfigError::Environment(error))
-                        }
+        Err(_) => match dotenv() {
+            Ok(path) => {
+                info!("La variable de entorno en la ruta: {path:?} a sido cargada correctamente");
+                match var("DATABASE_URL") {
+                    Ok(res) => {
+                        info!(
+                            "La variable de entorno en la ruta: {path:?} a sido cargada correctamente"
+                        );
+                        Ok(Config { database_url: res })
                     }
-                }
-                Err(err) => {
-                    Err(ConfigError::Dotenv(err))
+                    Err(error) => Err(ConfigError::Environment(error)),
                 }
             }
-        }
+            Err(err) => Err(ConfigError::Dotenv(err)),
+        },
     }
 }

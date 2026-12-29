@@ -20,7 +20,7 @@ Este documento describe el modelo de datos de Atlas. Las entidades y sus relacio
 
 ## 2.1 Flujo de datos de Atlas
 
-El siguiente diagrama representa el flujo conceptual de una solicitud que consulta o modifica datos. La API valida la identidad y los permisos, establece el contexto de la organización y delega las operaciones a PostgreSQL, donde se aplican las restricciones de integridad y las políticas RLS.
+El siguiente diagrama representa el flujo conceptual de una solicitud que consulta o modifica datos. Atlas-Tenant emite y valida la identidad (JWT) y resuelve el contexto tenant; la API administrativa de Atlas-Core delega las operaciones a PostgreSQL, donde se aplican las restricciones de integridad y las políticas RLS.
 
 ```mermaid
 flowchart TD
@@ -63,7 +63,17 @@ flowchart TD
 - Los cambios y sus registros de auditoría deben confirmarse juntos cuando la operación requiera atomicidad.
 - Este diagrama describe el diseño previsto, no una implementación ya verificada.
 
+## 2.2 Contratos compartidos con Atlas-Tenant
 
+Atlas-Core y Atlas-Tenant comparten la misma base PostgreSQL y los siguientes contratos:
+
+- **Autenticación:** el login, la emisión y la validación de JWT pertenecen a Atlas-Tenant. Atlas-Core no expone `/api/user/login` ni emite tokens.
+- **Roles globales:** `global_roles` contiene al menos `superadmin` y `cliente`; `users.global_role_id` es `NOT NULL` y referencia `global_roles(id)`. Si un alta no informa `global_role_id`, Atlas-Core asigna `cliente`.
+- **Email:** `users.email_hmac` es el hex en minúsculas de `HMAC-SHA256(email)` y `users.email_ciphertext` es el hex en minúsculas de `nonce(12 bytes) || ciphertext || tag` con AES-256-GCM.
+- **Contraseña:** `users.password_hash` es un PHC de Argon2id calculado sobre la contraseña normalizada en NFC. Atlas-Core valida UTF-8, normaliza a NFC y exige entre 15 y 128 caracteres Unicode contados sobre el string NFC.
+- **Estados de usuario:** `users.status` solo usa `Active`, `Pending` e `Inactive`. En creación, un estado vacío se guarda como `Pending`.
+- **Membresías:** un usuario puede pertenecer a varias organizaciones, con una membresía por `(user_id, organization_id)`. El `role_id` debe pertenecer a la misma `organization_id`.
+- **Roles y permisos organizacionales:** `role` y `permission` pertenecen a una organización y su nombre es único por `(organization_id, name)`. En `role_permission`, rol y permiso deben pertenecer a la misma organización.
 
 ## 3. Entidades principales
 
@@ -94,14 +104,17 @@ Responsabilidades:
 
 - Mantener los datos de identidad y autenticación.
 - Identificar al usuario independientemente de sus permisos dentro de una organización.
-- Relacionarse con una membresía como máximo, según la política actual del sistema.
+- Tener un rol global (`global_roles`) y cero o más membresías organizacionales (como máximo una por organización).
 
 Atributos conceptuales:
 
 - `id`: identificador único.
-- `email`: dirección de correo electrónico, con una política de unicidad por definir.
-- `password_hash`: hash de la contraseña, cuando corresponda.
-- `status`: estado de la cuenta.
+- `first_name`, `last_name`: nombres del usuario.
+- `email_ciphertext`, `email_hmac`: correo cifrado con AES-256-GCM y su índice ciego HMAC-SHA256.
+- `password_hash`: hash Argon2id de la contraseña normalizada en NFC.
+- `status`: estado de la cuenta (`Active`, `Pending` o `Inactive`).
+- `global_role_id`: referencia `NOT NULL` a `global_roles(id)`.
+- `created_by`: referencia opcional al usuario que creó la cuenta.
 - `created_at`: fecha de creación.
 - `updated_at`: fecha de última modificación.
 
@@ -125,7 +138,7 @@ Atributos conceptuales:
 - `created_at`: fecha de creación.
 - `updated_at`: fecha de última modificación.
 
-La política actual establece que cada usuario puede pertenecer como máximo a una organización y tener un solo rol por membresía.
+Un usuario puede pertenecer a varias organizaciones mediante una membresía por cada una. La combinación `(user_id, organization_id)` es única y cada membresía tiene un solo rol, que debe pertenecer a la misma organización.
 
 ### 3.4 Role
 
@@ -145,7 +158,7 @@ Atributos conceptuales:
 - `created_at`: fecha de creación.
 - `updated_at`: fecha de última modificación.
 
-La política de unicidad del nombre del rol debe definirse dentro del alcance de su organización.
+El nombre del rol es único dentro de su organización mediante la restricción `UNIQUE (organization_id, name)`.
 
 ### 3.5 Permission
 
@@ -173,6 +186,8 @@ Ejemplos conceptuales de nombre:
 - `task.create`
 - `task.update`
 
+El nombre del permiso es único dentro de su organización mediante la restricción `UNIQUE (organization_id, name)`.
+
 La autorización efectiva dependerá de los permisos asignados al rol de la membresía correspondiente.
 
 ### 3.6 RolePermission
@@ -190,7 +205,7 @@ Atributos conceptuales:
 - `role_id`: referencia al rol.
 - `permission_id`: referencia al permiso.
 
-La combinación de ambos campos debe ser única.
+La combinación de ambos campos es la clave primaria (única). Además, `role_id` y `permission_id` deben pertenecer a la misma organización; Atlas-Core refuerza esta regla en el esquema compartido mediante el trigger documentado en [MIGRATIONS.md](MIGRATIONS.md).
 
 ### 3.7 Project
 
@@ -234,12 +249,25 @@ Atributos conceptuales:
 
 La presencia de `organization_id` en `tasks` permite aplicar restricciones de integridad y políticas RLS directamente sobre la tabla.
 
+### 3.9 GlobalRole
+
+Representa el rol global de un usuario, independiente de sus roles dentro de cada organización.
+
+Atributos conceptuales:
+
+- `id`: identificador único.
+- `name`: nombre único del rol global (`superadmin`, `cliente`, ...).
+- `created_at`: fecha de creación.
+
+Cada usuario referencia exactamente un rol global mediante `users.global_role_id`. El seed de los roles base `superadmin` y `cliente` está documentado en [MIGRATIONS.md](MIGRATIONS.md).
+
 ## 4. Diagrama entidad-relación
 
 ```mermaid
 erDiagram
+    GLOBAL_ROLES ||--o{ USERS : assigns
     ORGANIZATIONS ||--o{ MEMBERSHIPS : contains
-    USERS ||--o| MEMBERSHIPS : has
+    USERS ||--o{ MEMBERSHIPS : has
     ORGANIZATIONS ||--o{ ROLES : defines
     ROLES ||--o{ MEMBERSHIPS : assigned_to
     ROLES ||--o{ ROLE_PERMISSIONS : grants
@@ -256,11 +284,22 @@ erDiagram
         timestamp updated_at
     }
 
+    GLOBAL_ROLES {
+        uuid id PK
+        string name
+        timestamp created_at
+    }
+
     USERS {
         uuid id PK
-        string email
+        string first_name
+        string last_name
+        string email_ciphertext
+        string email_hmac
         string password_hash
         string status
+        uuid global_role_id FK
+        uuid created_by FK
         timestamp created_at
         timestamp updated_at
     }
@@ -318,8 +357,9 @@ erDiagram
 
 | Relación | Cardinalidad | Regla |
 |---|---|---|
+| GlobalRole — User | 1:N | Cada usuario tiene exactamente un rol global. |
 | Organization — Membership | 1:N | Una organización puede tener múltiples membresías. |
-| User — Membership | 1:0..1 | Un usuario puede tener como máximo una membresía. |
+| User — Membership | 1:N | Un usuario puede tener una membresía por organización; `(user_id, organization_id)` es único. |
 | Organization — Role | 1:N | Cada rol pertenece a una organización. |
 | Organization — Permission | 1:N | Cada permiso pertenece a una organización. |
 | Role — Membership | 1:N | Un rol puede asignarse a múltiples membresías. |
@@ -330,24 +370,21 @@ erDiagram
 
 ## 6. Restricciones de integridad
 
-### 6.1 Un usuario, como máximo una membresía
+### 6.1 Una membresía por usuario y organización
 
-La tabla `memberships` debe tener una restricción `UNIQUE` sobre `user_id`.
-
-Esto garantiza que un usuario no pueda pertenecer simultáneamente a múltiples organizaciones mediante varias membresías.
-
-Si posteriormente se decide permitir múltiples organizaciones por usuario, esta restricción deberá revisarse y la política de autorización tendrá que especificar cómo se selecciona la organización activa.
+La tabla `membership` tiene la restricción `UNIQUE (user_id, organization_id)`. Un usuario puede pertenecer a varias organizaciones, pero no puede tener dos membresías en la misma organización.
 
 ### 6.2 El rol debe pertenecer a la misma organización
 
 Una membresía no debe poder utilizar un rol perteneciente a otra organización.
 
-Para garantizarlo mediante PostgreSQL:
+Atlas-Core lo valida en `MembershipService` antes de crear o actualizar. Para garantizarlo también mediante PostgreSQL:
 
-- `roles` debe disponer de una clave única sobre `(organization_id, id)`.
-- `memberships` debe relacionar `(organization_id, role_id)` con `(organization_id, id)` de `roles`.
+- `role` debe disponer de una clave única sobre `(organization_id, id)`.
+- `membership` debe relacionar `(organization_id, role_id)` con `(organization_id, id)` de `role`.
+- La clave foránea simple `membership_role_id_fkey` puede eliminarse al quedar cubierta por la compuesta.
 
-Una validación exclusiva en la aplicación no sustituye esta restricción de integridad.
+El SQL exacto está en [MIGRATIONS.md](MIGRATIONS.md).
 
 ### 6.3 Una tarea y su proyecto deben pertenecer al mismo tenant
 
@@ -360,15 +397,18 @@ Para garantizar que la tarea y su proyecto pertenezcan a la misma organización:
 
 Dos claves foráneas independientes hacia `organizations` y `projects` no garantizan por sí solas que ambos recursos pertenezcan a la misma organización.
 
-### 6.4 Evitar permisos duplicados
+### 6.4 Evitar permisos duplicados y mezcla de organizaciones
 
-La combinación `(role_id, permission_id)` de `role_permissions` debe ser la clave primaria o tener una restricción `UNIQUE`.
+La combinación `(role_id, permission_id)` de `role_permission` es la clave primaria, por lo que no admite duplicados. Ambos identificadores deben pertenecer a la misma organización; como `role_permission` no almacena `organization_id`, se recomienda el trigger de validación documentado en [MIGRATIONS.md](MIGRATIONS.md).
 
-### 6.5 Unicidad de roles
+### 6.5 Unicidad de roles y permisos
 
-El nombre de un rol debe ser único dentro de su organización si la política funcional así lo requiere.
+El nombre de un rol y el de un permiso son únicos dentro de su organización:
 
-La restricción recomendada es `UNIQUE (organization_id, name)`, con una política de normalización de nombres definida antes de implementar el esquema.
+- `role`: `UNIQUE (organization_id, name)`.
+- `permission`: `UNIQUE (organization_id, name)`.
+
+Los servicios aplican `trim` al nombre y las violaciones de unicidad se traducen en `409 Conflict`.
 
 ## 7. Aislamiento multi-tenant
 
@@ -409,11 +449,14 @@ Los índices deben responder a las consultas reales y validarse mediante medicio
 
 Índices candidatos:
 
-- `memberships(user_id)`: búsqueda de la membresía de un usuario; también puede quedar cubierto por la restricción `UNIQUE`.
-- `memberships(organization_id)`: listado de membresías de una organización.
-- `roles(organization_id)`: consulta de roles organizacionales.
-- `projects(organization_id)`: listado de proyectos por organización.
-- `tasks(organization_id, project_id)`: consulta de tareas por organización y proyecto.
+- `users(global_role_id)`: unión con `global_roles` y validación de la FK.
+- `membership(user_id, organization_id)`: ya cubierto por la restricción `UNIQUE`.
+- `membership(organization_id)`: listado de membresías de una organización.
+- `membership(organization_id, role_id)`: soporte de la FK compuesta hacia `role`.
+- `role(organization_id, name)` y `permission(organization_id, name)`: ya cubiertos por sus restricciones `UNIQUE`.
+- `role_permission(permission_id)`: búsqueda de roles que incluyen un permiso.
+- `project(organization_id)`: listado de proyectos por organización.
+- `task(organization_id, project_id)`: consulta de tareas por organización y proyecto.
 
 Las claves primarias y restricciones `UNIQUE` normalmente crean sus propios índices en PostgreSQL. No se deben duplicar índices sin una razón demostrable.
 
@@ -455,14 +498,18 @@ Los detalles definitivos del esquema de auditoría quedan pendientes de diseño.
 
 ## 12. Estado del modelo
 
-Este documento describe un modelo de datos propuesto para Atlas. Antes de considerarlo definitivo, se deben validar:
+El modelo compartido con Atlas-Tenant ya define:
 
-- El catálogo global de permisos frente a la posibilidad de permisos personalizados por organización.
-- Los estados válidos de usuarios, membresías y organizaciones.
-- La política de unicidad y normalización de correos electrónicos y nombres de roles.
-- Los tipos y convenciones definitivos de identificadores.
-- El esquema de auditoría.
-- Las restricciones compuestas y políticas RLS en PostgreSQL.
-- Las migraciones y pruebas de integridad del esquema.
+- Roles globales en `global_roles` referenciados por `users.global_role_id`, con seed base `superadmin` y `cliente`.
+- Roles y permisos por organización con unicidad `(organization_id, name)`.
+- Una membresía por `(user_id, organization_id)` y validación de que el rol pertenezca a la organización.
+- Estados de usuario `Active`, `Pending` e `Inactive`.
+- Formatos de `email_hmac`, `email_ciphertext`, `password_hash` (Argon2id sobre NFC) y política de contraseña 15–128 caracteres Unicode.
 
-Las decisiones funcionales aceptadas deben mantenerse diferenciadas de los mecanismos técnicos que aún requieren validación.
+Quedan pendientes o requieren validación adicional:
+
+- El catálogo de permisos personalizados por organización frente a un catálogo global.
+- Los estados válidos de membresías y organizaciones.
+- La política de normalización de correos electrónicos.
+- El esquema de auditoría, migraciones versionadas y políticas RLS.
+- La aplicación efectiva en la base compartida de las restricciones compuestas, el trigger de `role_permission` y los índices recomendados en [MIGRATIONS.md](MIGRATIONS.md).

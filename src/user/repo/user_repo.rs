@@ -1,9 +1,10 @@
-use crate::common::{Repo, Repository};
+use crate::common::{Repo, RepoError, Repository};
 use crate::user::UserModel;
 
-use sqlx::{Postgres, QueryBuilder, Row, query, query_as};
+use sqlx::{Postgres, QueryBuilder, query, query_as, query_scalar};
 use std::sync::Arc;
 use tracing::instrument;
+use uuid::Uuid;
 
 #[derive(Debug)]
 pub struct UserRepo {
@@ -17,21 +18,26 @@ impl UserRepo {
     }
 
     #[instrument(err)]
-    pub async fn get_by_email(&self, correo: &str) -> Result<(String, String), UserRepoError> {
-        let consulta = "SELECT email_ciphertext, password_hash FROM users WHERE email_hmac = $1";
-
-        let result = query(consulta)
-            .bind(correo)
+    pub async fn global_role_exists(&self, id: Uuid) -> Result<bool, UserRepoError> {
+        let result = query_scalar::<_, Uuid>("SELECT id FROM global_roles WHERE id = $1")
+            .bind(id)
             .fetch_optional(self.repo.get_pool())
-            .await?;
+            .await
+            .map_err(map_db_error)?;
 
-        match result {
-            Some(row) => Ok((
-                row.try_get("email_ciphertext")?,
-                row.try_get("password_hash")?,
-            )),
-            None => Err(UserRepoError::UserNotFound),
-        }
+        Ok(result.is_some())
+    }
+
+    #[instrument(err)]
+    pub async fn get_global_role_id_by_name(
+        &self,
+        name: &str,
+    ) -> Result<Option<Uuid>, UserRepoError> {
+        query_scalar::<_, Uuid>("SELECT id FROM global_roles WHERE name = $1")
+            .bind(name)
+            .fetch_optional(self.repo.get_pool())
+            .await
+            .map_err(map_db_error)
     }
 }
 
@@ -39,6 +45,12 @@ impl UserRepo {
 pub enum UserRepoError {
     #[error("Error de base de datos: {0}")]
     Database(#[from] sqlx::Error),
+
+    #[error("El usuario ya existe o entra en conflicto con otro")]
+    Conflict,
+
+    #[error("La referencia enviada no existe")]
+    InvalidReference,
 
     #[error("No hay campos para actualizar")]
     NoFieldsToUpdate,
@@ -50,25 +62,35 @@ pub enum UserRepoError {
     NoRowAffected,
 }
 
+fn map_db_error(error: sqlx::Error) -> UserRepoError {
+    match RepoError::from_db(error) {
+        RepoError::Conflict => UserRepoError::Conflict,
+        RepoError::InvalidReference => UserRepoError::InvalidReference,
+        RepoError::NotFound => UserRepoError::UserNotFound,
+        RepoError::Database(error) => UserRepoError::Database(error),
+    }
+}
+
 impl Repository<UserModel> for UserRepo {
     type Error = UserRepoError;
 
     #[instrument(err)]
     async fn get_all(&self) -> Result<Vec<UserModel>, Self::Error> {
-        let consulta = "SELECT id, first_name, last_name, email_ciphertext, email_hmac, password_hash, status, created_at, updated_at FROM users";
+        let consulta = "SELECT u.id, u.first_name, u.last_name, u.email_ciphertext, u.email_hmac, u.password_hash, u.status, u.created_by, u.global_role_id, gr.name AS global_role FROM users u INNER JOIN global_roles gr ON gr.id = u.global_role_id ORDER BY u.created_at";
         query_as::<_, UserModel>(consulta)
             .fetch_all(self.repo.get_pool())
             .await
-            .map_err(UserRepoError::Database)
+            .map_err(map_db_error)
     }
 
     #[instrument(err)]
     async fn get_by_id(&self, id: uuid::Uuid) -> Result<UserModel, Self::Error> {
-        let consulta = "SELECT id, first_name, last_name, email_ciphertext, email_hmac, password_hash, status, created_at, updated_at FROM users WHERE id = $1";
+        let consulta = "SELECT u.id, u.first_name, u.last_name, u.email_ciphertext, u.email_hmac, u.password_hash, u.status, u.created_by, u.global_role_id, gr.name AS global_role FROM users u INNER JOIN global_roles gr ON gr.id = u.global_role_id WHERE u.id = $1";
         let result = query_as::<_, UserModel>(consulta)
             .bind(id)
             .fetch_optional(self.repo.get_pool())
-            .await?;
+            .await
+            .map_err(map_db_error)?;
 
         match result {
             Some(data) => Ok(data),
@@ -78,7 +100,7 @@ impl Repository<UserModel> for UserRepo {
 
     #[instrument(err)]
     async fn create(&self, data: UserModel) -> Result<(), Self::Error> {
-        let command = "INSERT INTO users (first_name, last_name, email_ciphertext, email_hmac, password_hash, status) VALUES ($1, $2, $3, $4, $5, $6)";
+        let command = "INSERT INTO users (first_name, last_name, email_ciphertext, email_hmac, password_hash, status, created_by, global_role_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)";
         query(command)
             .bind(data.get_first_name())
             .bind(data.get_last_name())
@@ -86,10 +108,12 @@ impl Repository<UserModel> for UserRepo {
             .bind(data.get_email_hmac())
             .bind(data.get_password_hash())
             .bind(data.get_status())
+            .bind(data.get_created_by())
+            .bind(data.get_global_role_id())
             .execute(self.repo.get_pool())
             .await
             .map(|_| ())
-            .map_err(UserRepoError::Database)
+            .map_err(map_db_error)
     }
 
     #[instrument(err)]
@@ -144,6 +168,14 @@ impl Repository<UserModel> for UserRepo {
 
                 it += 1;
             }
+
+            if *data.get_global_role_id() != Uuid::nil() {
+                separated
+                    .push("global_role_id = ")
+                    .push_bind_unseparated(data.get_global_role_id());
+
+                it += 1;
+            }
         }
         query.push(" WHERE id = ");
         query.push_bind(id);
@@ -152,7 +184,11 @@ impl Repository<UserModel> for UserRepo {
             return Err(UserRepoError::NoFieldsToUpdate);
         }
 
-        let result = query.build().execute(self.repo.get_pool()).await?;
+        let result = query
+            .build()
+            .execute(self.repo.get_pool())
+            .await
+            .map_err(map_db_error)?;
 
         if result.rows_affected() > 0 {
             Ok(())
@@ -168,7 +204,8 @@ impl Repository<UserModel> for UserRepo {
         let result = query(command)
             .bind(id)
             .execute(self.repo.get_pool())
-            .await?;
+            .await
+            .map_err(map_db_error)?;
 
         if result.rows_affected() > 0 {
             Ok(())

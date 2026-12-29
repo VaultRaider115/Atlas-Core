@@ -1,7 +1,9 @@
 pub mod aes;
-pub mod hmac;
 pub mod argon2id;
+pub mod hmac;
+pub mod password;
 
-pub use aes::{encrypt_email, decrypt_email, EncryptionError};
-pub use hmac::{sign_email, HMACError};
-pub use argon2id::{Argon2IdError, hash_password, verify_password};
+pub use aes::{EncryptionError, decrypt_email, encrypt_email};
+pub use argon2id::{Argon2IdError, hash_password};
+pub use hmac::{HMACError, sign_email};
+pub use password::{PasswordPolicyError, normalize_password_bytes};

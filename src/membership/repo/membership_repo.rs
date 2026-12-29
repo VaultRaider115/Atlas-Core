@@ -1,7 +1,7 @@
 use crate::common::{Repo, RepoError, Repository};
 use crate::membership::MembershipModel;
 
-use sqlx::{query, query_as};
+use sqlx::{query, query_as, query_scalar};
 use std::sync::Arc;
 use tracing::instrument;
 use uuid::Uuid;
@@ -14,6 +14,15 @@ pub struct MembershipRepo {
 impl MembershipRepo {
     pub fn new(repository: Arc<Repo>) -> Self {
         MembershipRepo { repo: repository }
+    }
+
+    #[instrument(err)]
+    pub async fn get_role_organization_id(&self, role_id: Uuid) -> Result<Option<Uuid>, RepoError> {
+        query_scalar::<_, Uuid>("SELECT organization_id FROM role WHERE id = $1")
+            .bind(role_id)
+            .fetch_optional(self.repo.get_pool())
+            .await
+            .map_err(RepoError::from_db)
     }
 }
 

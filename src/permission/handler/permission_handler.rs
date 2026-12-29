@@ -1,9 +1,9 @@
 use crate::common::{PermissionState, ServiceG};
 use crate::permission::{PermissionDTO, PermissionDTOCreate, PermissionDTOUpdate, ServiceError};
 use axum::{
+    Json,
     extract::{Path, State},
     http::StatusCode,
-    Json,
 };
 use uuid::Uuid;
 

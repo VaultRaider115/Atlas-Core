@@ -1,4 +1,4 @@
-use crate::common::{Repo, Repository};
+use crate::common::{Repo, RepoError, Repository};
 use crate::organization::OrgModel;
 
 use sqlx::{Postgres, QueryBuilder, query, query_as};
@@ -30,16 +30,17 @@ pub enum OrgRepoError {
 
     #[error("Organización no encontrada")]
     OrgNotFound,
+
+    #[error("La referencia enviada no existe")]
+    InvalidReference,
 }
 
 fn map_db_error(error: sqlx::Error) -> OrgRepoError {
-    if error
-        .as_database_error()
-        .is_some_and(|db| db.is_unique_violation())
-    {
-        OrgRepoError::NameTaken
-    } else {
-        OrgRepoError::Database(error)
+    match RepoError::from_db(error) {
+        RepoError::Conflict => OrgRepoError::NameTaken,
+        RepoError::InvalidReference => OrgRepoError::InvalidReference,
+        RepoError::NotFound => OrgRepoError::OrgNotFound,
+        RepoError::Database(error) => OrgRepoError::Database(error),
     }
 }
 

@@ -1,9 +1,9 @@
 use crate::common::{RoleState, ServiceG};
 use crate::role::{RoleDTO, RoleDTOCreate, RoleDTOUpdate, ServiceError};
 use axum::{
+    Json,
     extract::{Path, State},
     http::StatusCode,
-    Json,
 };
 use uuid::Uuid;
 
