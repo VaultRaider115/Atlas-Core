@@ -1,4 +1,6 @@
-use sqlx::{Pool, Postgres};
+use crate::common::session::lock_current_tx;
+use sqlx::{Pool, Postgres, Transaction};
+use tokio::sync::OwnedMutexGuard;
 use uuid::Uuid;
 
 #[derive(Debug, Clone)]
@@ -13,6 +15,12 @@ impl Repo {
 
     pub fn get_pool(&self) -> &Pool<Postgres> {
         &self.pool
+    }
+
+    pub async fn lock_tx(
+        &self,
+    ) -> OwnedMutexGuard<Option<Transaction<'static, Postgres>>> {
+        lock_current_tx().await
     }
 }
 

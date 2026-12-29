@@ -1,12 +1,19 @@
 # API administrativa de Atlas
 
-Atlas-Core expone un CRUD administrativo para gestionar usuarios, organizaciones, membresías, roles, permisos, proyectos y tareas. Son operaciones de administración sobre los registros; no forman parte de los flujos de uso final de la aplicación. Todas las rutas son públicas: Core no emite ni valida tokens. El login, la emisión y la validación de JWT pertenecen a Atlas-Tenant.
+Atlas-Core expone un CRUD administrativo para gestionar usuarios, organizaciones, membresías, roles, permisos, proyectos y tareas. Son operaciones de administración sobre los registros; no forman parte de los flujos de uso final de la aplicación. Core no emite tokens: valida JWT HS256 emitidos por Atlas-Tenant usando `JWT_KEY` y exige rol global `superadmin`/`admin` (`403` para otros roles). Todas las rutas `/api/*` excepto `/api/health` requieren:
+
+| Cabecera | Obligatoria | Descripción |
+|---|---|---|
+| `Authorization` | Sí | `Bearer <jwt>` HS256 válido y no expirado (`401` si falta, tiene firma inválida, `alg`/`typ` incorrectos, `sub` inválido o expiró). |
+| `X-Atlas-Organization-Id` | No | UUID de la organización activa (`400` si es inválido). RLS valida que el usuario tenga membresía activa en ella. |
+
+El token debe tener `alg: "HS256"`, `typ: "JWT"`, `sub` con el UUID del usuario, `exp` futuro y `role` igual a `superadmin` o `admin`; cualquier otro rol recibe `403 Forbidden`. Cada solicitud abre una transacción PostgreSQL, fija `app.current_user_id`, `app.current_organization_id` y `app.is_superadmin` con alcance local (`set_config(..., true)`), y la confirma o revierte según el resultado. PostgreSQL aplica RLS con el rol `atlas_app`.
 
 Atlas-Core no expone `POST /api/user/login` ni ningún otro endpoint de autenticación. Las contraseñas se almacenan con Argon2id usando la misma política que Atlas-Tenant: UTF-8 válido, normalización NFC y entre 15 y 128 caracteres Unicode.
 
 ## Problema que resuelve
 
-Atlas guarda datos de varias organizaciones en una misma base. Esta API permite crear, consultar, modificar y eliminar las entidades relacionadas sin acceso directo a PostgreSQL. El diseño incluye autenticación, autorización por rol y aislamiento por organización. Nada de eso está implementado: hoy no se valida la identidad ni se filtran las filas por organización, así que cualquier cliente puede operar sobre cualquier registro.
+Atlas guarda datos de varias organizaciones en una misma base. Esta API permite crear, consultar, modificar y eliminar las entidades relacionadas sin acceso directo a PostgreSQL. Valida la identidad mediante JWT y aplica aislamiento por organización con RLS; la autorización fina basada en permisos por rol sigue pendiente.
 
 ## 1. Convenciones
 
@@ -31,6 +38,8 @@ Errores:
 | Código | Causa |
 |---|---|
 | `400 Bad Request` | Datos inválidos, campos vacíos, correo inválido, nombre demasiado largo, PATCH sin campos, contraseña fuera de política, estado inválido, rol de membresía o combinación rol-permiso de otra organización, referencia inexistente (FK), JSON mal formado o UUID inválido en la ruta. |
+| `401 Unauthorized` | Falta el token, es inválido, tiene firma incorrecta o expiró. |
+| `403 Forbidden` | El token es válido pero el rol global no es `superadmin`/`admin`. |
 | `404 Not Found` | El recurso no existe. |
 | `409 Conflict` | Violación de unicidad: nombre de organización, correo de usuario, nombre de rol/permiso dentro de una organización o membresía duplicada. |
 | `415 Unsupported Media Type` | Falta `Content-Type: application/json`. |
@@ -331,8 +340,8 @@ Borra la fila.
 
 El alcance de esta entrega está registrado en [ADR-005](decisions/ADR-005-administrative-crud.md).
 
-- No hay autenticación ni autorización en Core. Cualquier cliente puede llamar a todos los endpoints; el login y los JWT pertenecen a Atlas-Tenant.
-- No hay RLS, transacciones de aplicación ni auditoría.
+- Core valida JWT HS256 emitidos por Atlas-Tenant (`Authorization: Bearer`) y restringe todo el CRUD administrativo a `superadmin`/`admin`; no se requiere autorización fina por permisos para esta API administrativa.
+- RLS y transacciones por solicitud están activas con el rol `atlas_app`; `X-Atlas-Organization-Id` selecciona la organización activa y RLS verifica la membresía. No hay auditoría todavía.
 - `users.status` se valida y normaliza a `Active`, `Pending` o `Inactive`; `status` sigue siendo texto libre en proyectos y tareas. En organizaciones es booleano.
 - Una referencia foránea inexistente devuelve `400`. Una violación de unicidad devuelve `409` en todos los recursos, incluidos los correos duplicados de usuarios.
 - El nombre de roles y permisos es único por organización y la membresía valida que el rol pertenezca a la organización. Las relaciones `role_permission` se administran por API y validan que rol y permiso pertenezcan a la misma organización. La API de membresías no expone `status`, a diferencia de lo descrito en [DATA-MODEL.md](DATA-MODEL.md).

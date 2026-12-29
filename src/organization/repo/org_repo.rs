@@ -49,21 +49,25 @@ impl Repository<OrgModel> for OrgRepo {
 
     #[instrument(err)]
     async fn get_all(&self) -> Result<Vec<OrgModel>, Self::Error> {
+        let mut guard = self.repo.lock_tx().await;
+        let tx = guard.as_mut().expect("Sesión sin transacción activa");
         let consulta =
             "SELECT id, name, status, created_at, updated_at FROM organization ORDER BY created_at";
         query_as::<_, OrgModel>(consulta)
-            .fetch_all(self.repo.get_pool())
+            .fetch_all(&mut **tx)
             .await
             .map_err(OrgRepoError::Database)
     }
 
     #[instrument(err)]
     async fn get_by_id(&self, id: Uuid) -> Result<OrgModel, Self::Error> {
+        let mut guard = self.repo.lock_tx().await;
+        let tx = guard.as_mut().expect("Sesión sin transacción activa");
         let consulta =
             "SELECT id, name, status, created_at, updated_at FROM organization WHERE id = $1";
         let result = query_as::<_, OrgModel>(consulta)
             .bind(id)
-            .fetch_optional(self.repo.get_pool())
+            .fetch_optional(&mut **tx)
             .await?;
 
         result.ok_or(OrgRepoError::OrgNotFound)
@@ -71,11 +75,13 @@ impl Repository<OrgModel> for OrgRepo {
 
     #[instrument(err)]
     async fn create(&self, data: OrgModel) -> Result<(), Self::Error> {
+        let mut guard = self.repo.lock_tx().await;
+        let tx = guard.as_mut().expect("Sesión sin transacción activa");
         let command = "INSERT INTO organization (name, status) VALUES ($1, $2)";
         query(command)
             .bind(data.get_name())
             .bind(data.get_status().unwrap_or(true))
-            .execute(self.repo.get_pool())
+            .execute(&mut **tx)
             .await
             .map(|_| ())
             .map_err(map_db_error)
@@ -83,6 +89,8 @@ impl Repository<OrgModel> for OrgRepo {
 
     #[instrument(err)]
     async fn update(&self, id: Uuid, data: OrgModel) -> Result<(), Self::Error> {
+        let mut guard = self.repo.lock_tx().await;
+        let tx = guard.as_mut().expect("Sesión sin transacción activa");
         let mut fields: u8 = 0;
         let mut query = QueryBuilder::<Postgres>::new("UPDATE organization SET ");
         {
@@ -109,7 +117,7 @@ impl Repository<OrgModel> for OrgRepo {
 
         let result = query
             .build()
-            .execute(self.repo.get_pool())
+            .execute(&mut **tx)
             .await
             .map_err(map_db_error)?;
 
@@ -122,11 +130,13 @@ impl Repository<OrgModel> for OrgRepo {
 
     #[instrument(err)]
     async fn delete(&self, id: Uuid) -> Result<(), Self::Error> {
+        let mut guard = self.repo.lock_tx().await;
+        let tx = guard.as_mut().expect("Sesión sin transacción activa");
         let command = "UPDATE organization SET status = false WHERE id = $1";
 
         let result = query(command)
             .bind(id)
-            .execute(self.repo.get_pool())
+            .execute(&mut **tx)
             .await?;
 
         if result.rows_affected() > 0 {
