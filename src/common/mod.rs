@@ -9,5 +9,6 @@ pub use repo::{Repo, Repository};
 pub use routes::Route;
 pub use service::{Service, ServiceG};
 pub use state::{
-    MembershipState, OrgState, PermissionState, ProjectState, RoleState, TaskState, UserState,
+    GlobalRoleState, MembershipState, OrgState, PermissionState, ProjectState, RolePermissionState,
+    RoleState, TaskState, UserState,
 };

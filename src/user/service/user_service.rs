@@ -81,6 +81,54 @@ pub enum UserServiceError {
 
     #[error("No existe el rol global por defecto 'cliente'")]
     DefaultGlobalRoleNotFound,
+
+    #[error("El correo electrónico no es válido")]
+    InvalidEmail,
+
+    #[error("El nombre y el apellido del usuario son obligatorios")]
+    InvalidName,
+}
+
+pub(crate) fn validate_email(email: &str) -> Result<(), UserServiceError> {
+    if email.is_empty() || email.trim() != email {
+        return Err(UserServiceError::InvalidEmail);
+    }
+    if email.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err(UserServiceError::InvalidEmail);
+    }
+
+    let mut parts = email.split('@');
+    let local = parts.next().unwrap_or_default();
+    let domain = parts.next().unwrap_or_default();
+
+    if parts.next().is_some() || local.is_empty() || domain.is_empty() {
+        return Err(UserServiceError::InvalidEmail);
+    }
+    if local.len() > 64 || domain.len() > 255 {
+        return Err(UserServiceError::InvalidEmail);
+    }
+    if local.starts_with('.') || local.ends_with('.') || local.contains("..") {
+        return Err(UserServiceError::InvalidEmail);
+    }
+    if !local
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || "!#$%&'*+/=?^_`{|}~.-".contains(c))
+    {
+        return Err(UserServiceError::InvalidEmail);
+    }
+    if domain.starts_with('.') || domain.ends_with('.') || domain.contains("..") {
+        return Err(UserServiceError::InvalidEmail);
+    }
+    if !domain.split('.').all(|label| {
+        !label.is_empty()
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+    }) {
+        return Err(UserServiceError::InvalidEmail);
+    }
+
+    Ok(())
 }
 
 pub(crate) fn parse_user_status(value: &str) -> Result<&'static str, UserServiceError> {
@@ -161,6 +209,10 @@ impl ServiceG for UserService {
     }
 
     async fn create(&self, data: Self::CreateData) -> Result<(), Self::Error> {
+        validate_email(&data.email)?;
+        if data.first_name.trim().is_empty() || data.last_name.trim().is_empty() {
+            return Err(UserServiceError::InvalidName);
+        }
         let normalized_password = normalize_password_bytes(data.password.as_bytes())?;
         let status = resolve_create_status(&data.status)?;
         let global_role_id = self.resolve_global_role_id(data.global_role_id).await?;
@@ -180,10 +232,13 @@ impl ServiceG for UserService {
     }
 
     async fn update(&self, id: Uuid, data: Self::UpdateData) -> Result<(), Self::Error> {
+        if !data.email.trim().is_empty() {
+            validate_email(&data.email)?;
+        }
         let global_role_id = self
             .validate_optional_global_role_id(data.global_role_id)
             .await?;
-        let normalized_password = if data.password.trim().is_empty() {
+        let normalized_password = if data.password.is_empty() {
             None
         } else {
             Some(normalize_password_bytes(data.password.as_bytes())?)
@@ -233,7 +288,7 @@ impl ServiceG for UserService {
 mod tests {
     use super::{
         UserDTO, UserServiceError, apply_global_role_update, parse_user_status,
-        resolve_create_status, select_global_role_id,
+        resolve_create_status, select_global_role_id, validate_email,
     };
     use crate::user::{UserDTOCreate, UserModel};
     use uuid::Uuid;
@@ -339,5 +394,29 @@ mod tests {
         ));
         assert_eq!(resolve_create_status("").unwrap(), "Pending");
         assert_eq!(resolve_create_status("active").unwrap(), "Active");
+    }
+
+    #[test]
+    fn validates_email_format_like_atlas_tenant() {
+        assert!(validate_email("ada@example.com").is_ok());
+        assert!(validate_email("ada.lovelace+tag@sub.example.com").is_ok());
+
+        for invalid in [
+            "",
+            " ada@example.com",
+            "ada@example.com ",
+            "ada",
+            "@example.com",
+            "ada@",
+            "a@b@c.com",
+            "ada@-example.com",
+            "ada@example..com",
+            "ada example@test.com",
+        ] {
+            assert!(
+                matches!(validate_email(invalid), Err(UserServiceError::InvalidEmail)),
+                "expected invalid email: {invalid}"
+            );
+        }
     }
 }

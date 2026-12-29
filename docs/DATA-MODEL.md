@@ -68,12 +68,12 @@ flowchart TD
 Atlas-Core y Atlas-Tenant comparten la misma base PostgreSQL y los siguientes contratos:
 
 - **Autenticación:** el login, la emisión y la validación de JWT pertenecen a Atlas-Tenant. Atlas-Core no expone `/api/user/login` ni emite tokens.
-- **Roles globales:** `global_roles` contiene al menos `superadmin` y `cliente`; `users.global_role_id` es `NOT NULL` y referencia `global_roles(id)`. Si un alta no informa `global_role_id`, Atlas-Core asigna `cliente`.
+- **Roles globales:** `global_roles` contiene al menos `superadmin` y `cliente`; `users.global_role_id` es `NOT NULL` y referencia `global_roles(id)`. Si un alta no informa `global_role_id`, Atlas-Core asigna `cliente`. Atlas-Core expone el CRUD de `global_roles` en `/api/global-role`; Atlas-Tenant reconoce `superadmin` y su alias `admin`.
 - **Email:** `users.email_hmac` es el hex en minúsculas de `HMAC-SHA256(email)` y `users.email_ciphertext` es el hex en minúsculas de `nonce(12 bytes) || ciphertext || tag` con AES-256-GCM.
 - **Contraseña:** `users.password_hash` es un PHC de Argon2id calculado sobre la contraseña normalizada en NFC. Atlas-Core valida UTF-8, normaliza a NFC y exige entre 15 y 128 caracteres Unicode contados sobre el string NFC.
 - **Estados de usuario:** `users.status` solo usa `Active`, `Pending` e `Inactive`. En creación, un estado vacío se guarda como `Pending`.
 - **Membresías:** un usuario puede pertenecer a varias organizaciones, con una membresía por `(user_id, organization_id)`. El `role_id` debe pertenecer a la misma `organization_id`.
-- **Roles y permisos organizacionales:** `role` y `permission` pertenecen a una organización y su nombre es único por `(organization_id, name)`. En `role_permission`, rol y permiso deben pertenecer a la misma organización.
+- **Roles y permisos organizacionales:** `role` y `permission` pertenecen a una organización y su nombre es único por `(organization_id, name)`; el límite de nombre es 80 caracteres (y 120 para organizaciones), igual que en Atlas-Tenant. En `role_permission`, que Atlas-Core administra por `/api/role-permission`, rol y permiso deben pertenecer a la misma organización.
 
 ## 3. Entidades principales
 
@@ -399,7 +399,7 @@ Dos claves foráneas independientes hacia `organizations` y `projects` no garant
 
 ### 6.4 Evitar permisos duplicados y mezcla de organizaciones
 
-La combinación `(role_id, permission_id)` de `role_permission` es la clave primaria, por lo que no admite duplicados. Ambos identificadores deben pertenecer a la misma organización; como `role_permission` no almacena `organization_id`, se recomienda el trigger de validación documentado en [MIGRATIONS.md](MIGRATIONS.md).
+La combinación `(role_id, permission_id)` de `role_permission` es la clave primaria, por lo que no admite duplicados. Atlas-Core expone su CRUD y valida en `RolePermissionService` que ambos identificadores pertenezcan a la misma organización; como `role_permission` no almacena `organization_id`, se recomienda además el trigger de validación documentado en [MIGRATIONS.md](MIGRATIONS.md).
 
 ### 6.5 Unicidad de roles y permisos
 

@@ -2,6 +2,23 @@ use crate::common::{Repository, Service, ServiceError, ServiceG};
 use crate::role::{RoleDTO, RoleDTOCreate, RoleDTOUpdate, RoleModel, RoleRepo};
 use uuid::Uuid;
 
+const MAX_ROLE_NAME_LENGTH: usize = 80;
+
+fn validate_name(name: &str) -> Result<&str, ServiceError> {
+    let clean = name.trim();
+    if clean.is_empty() {
+        return Err(ServiceError::InvalidData(
+            "El nombre del rol es obligatorio",
+        ));
+    }
+    if clean.len() > MAX_ROLE_NAME_LENGTH {
+        return Err(ServiceError::InvalidData(
+            "El nombre del rol no puede superar 80 caracteres",
+        ));
+    }
+    Ok(clean)
+}
+
 #[derive(Debug)]
 pub struct RoleService {
     pub service: Service<RoleRepo>,
@@ -30,15 +47,11 @@ impl ServiceG for RoleService {
     }
 
     async fn create(&self, data: Self::CreateData) -> Result<(), Self::Error> {
-        if data.name.trim().is_empty() {
-            return Err(ServiceError::InvalidData(
-                "El nombre del rol es obligatorio",
-            ));
-        }
+        let name = validate_name(&data.name)?;
 
         let mut role = RoleModel::new();
         role.set_organization_id(data.organization_id);
-        role.set_name(data.name.trim());
+        role.set_name(name);
 
         self.service.repo().create(role).await?;
         Ok(())
@@ -48,15 +61,10 @@ impl ServiceG for RoleService {
         let name = data
             .name
             .ok_or(ServiceError::InvalidData("No hay campos para actualizar"))?;
-
-        if name.trim().is_empty() {
-            return Err(ServiceError::InvalidData(
-                "El nombre del rol es obligatorio",
-            ));
-        }
+        let name = validate_name(&name)?;
 
         let mut role = self.service.repo().get_by_id(id).await?;
-        role.set_name(name.trim());
+        role.set_name(name);
 
         self.service.repo().update(id, role).await?;
         Ok(())
@@ -65,5 +73,24 @@ impl ServiceG for RoleService {
     async fn delete(&self, id: Uuid) -> Result<(), Self::Error> {
         self.service.repo().delete(id).await?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_name;
+    use crate::common::ServiceError;
+
+    #[test]
+    fn validates_role_name_limits() {
+        assert_eq!(validate_name("  admin  ").unwrap(), "admin");
+        assert!(matches!(
+            validate_name("   "),
+            Err(ServiceError::InvalidData(_))
+        ));
+        assert!(matches!(
+            validate_name(&"a".repeat(81)),
+            Err(ServiceError::InvalidData(_))
+        ));
     }
 }

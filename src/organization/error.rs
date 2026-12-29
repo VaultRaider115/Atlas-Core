@@ -8,7 +8,7 @@ use axum::{
 impl IntoResponse for OrgServiceError {
     fn into_response(self) -> Response {
         let status = match self {
-            OrgServiceError::EmptyName => StatusCode::BAD_REQUEST,
+            OrgServiceError::EmptyName | OrgServiceError::NameTooLong => StatusCode::BAD_REQUEST,
             OrgServiceError::Repository(OrgRepoError::OrgNotFound) => StatusCode::NOT_FOUND,
             OrgServiceError::Repository(OrgRepoError::NoFieldsToUpdate)
             | OrgServiceError::Repository(OrgRepoError::InvalidReference) => {

@@ -14,7 +14,9 @@ impl IntoResponse for UserServiceError {
             | UserServiceError::Repository(UserRepoError::InvalidReference)
             | UserServiceError::PasswordPolicy(_)
             | UserServiceError::InvalidStatus
-            | UserServiceError::GlobalRoleNotFound => StatusCode::BAD_REQUEST,
+            | UserServiceError::GlobalRoleNotFound
+            | UserServiceError::InvalidEmail
+            | UserServiceError::InvalidName => StatusCode::BAD_REQUEST,
             UserServiceError::Repository(UserRepoError::Conflict) => StatusCode::CONFLICT,
             UserServiceError::Repository(UserRepoError::Database(_))
             | UserServiceError::PasswordHash(_)

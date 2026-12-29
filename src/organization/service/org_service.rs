@@ -2,6 +2,19 @@ use crate::common::{Repository, Service, ServiceG};
 use crate::organization::{OrgDTO, OrgDTOCreate, OrgDTOUpdate, OrgModel, OrgRepo, OrgRepoError};
 use uuid::Uuid;
 
+const MAX_ORGANIZATION_NAME_LENGTH: usize = 120;
+
+fn validate_name(name: &str) -> Result<&str, OrgServiceError> {
+    let clean = name.trim();
+    if clean.is_empty() {
+        return Err(OrgServiceError::EmptyName);
+    }
+    if clean.len() > MAX_ORGANIZATION_NAME_LENGTH {
+        return Err(OrgServiceError::NameTooLong);
+    }
+    Ok(clean)
+}
+
 #[derive(Debug)]
 pub struct OrgService {
     pub service: Service<OrgRepo>,
@@ -20,6 +33,9 @@ pub enum OrgServiceError {
 
     #[error("El nombre de la organización es obligatorio")]
     EmptyName,
+
+    #[error("El nombre de la organización no puede superar 120 caracteres")]
+    NameTooLong,
 }
 
 impl ServiceG for OrgService {
@@ -39,12 +55,10 @@ impl ServiceG for OrgService {
     }
 
     async fn create(&self, data: Self::CreateData) -> Result<(), Self::Error> {
-        if data.name.trim().is_empty() {
-            return Err(OrgServiceError::EmptyName);
-        }
+        let name = validate_name(&data.name)?;
 
         let mut org = OrgModel::new();
-        org.set_name(data.name.trim());
+        org.set_name(name);
         org.set_status(data.status);
 
         self.service.repo().create(org).await?;
@@ -55,10 +69,8 @@ impl ServiceG for OrgService {
         let mut org = OrgModel::new();
 
         if let Some(name) = data.name {
-            if name.trim().is_empty() {
-                return Err(OrgServiceError::EmptyName);
-            }
-            org.set_name(name.trim());
+            let name = validate_name(&name)?;
+            org.set_name(name);
         }
 
         if let Some(status) = data.status {
@@ -72,5 +84,21 @@ impl ServiceG for OrgService {
     async fn delete(&self, id: Uuid) -> Result<(), Self::Error> {
         self.service.repo().delete(id).await?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_name;
+    use crate::organization::OrgServiceError;
+
+    #[test]
+    fn validates_organization_name_length() {
+        assert_eq!(validate_name("  Acme  ").unwrap(), "Acme");
+        assert!(matches!(validate_name(""), Err(OrgServiceError::EmptyName)));
+        assert!(matches!(
+            validate_name(&"a".repeat(121)),
+            Err(OrgServiceError::NameTooLong)
+        ));
     }
 }

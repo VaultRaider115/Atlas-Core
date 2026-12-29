@@ -1,11 +1,13 @@
 mod common;
 mod config;
+mod global_role;
 mod health;
 mod membership;
 mod organization;
 mod permission;
 mod project;
 mod role;
+mod role_permission;
 mod security;
 mod task;
 mod user;
@@ -17,15 +19,17 @@ use tokio::{net::TcpListener, runtime};
 
 use crate::{
     common::{
-        MembershipState, OrgState, PermissionState, ProjectState, Repo, RoleState, Route, Service,
-        TaskState, UserState,
+        GlobalRoleState, MembershipState, OrgState, PermissionState, ProjectState, Repo,
+        RolePermissionState, RoleState, Route, Service, TaskState, UserState,
     },
+    global_role::{GlobalRoleRepo, GlobalRoleRoutes, GlobalRoleService},
     health::health_route,
     membership::{MembershipRepo, MembershipRoutes, MembershipService},
     organization::{OrgRepo, OrgRoutes, OrgService},
     permission::{PermissionRepo, PermissionRoutes, PermissionService},
     project::{ProjectRepo, ProjectRoutes, ProjectService},
     role::{RoleRepo, RoleRoutes, RoleService},
+    role_permission::{RolePermissionRepo, RolePermissionRoutes, RolePermissionService},
     security::{aes::AES_KEY, hmac::HMAC_KEY},
     task::{TaskRepo, TaskRoutes, TaskService},
     user::{UserRepo, UserRoutes, UserService},
@@ -59,9 +63,13 @@ fn main() -> Result<(), AppErr> {
     let service_org = OrgService::new(Service::new(OrgRepo::new(repo.clone())));
     let service_membership =
         MembershipService::new(Service::new(MembershipRepo::new(repo.clone())));
+    let service_global_role =
+        GlobalRoleService::new(Service::new(GlobalRoleRepo::new(repo.clone())));
     let service_role = RoleService::new(Service::new(RoleRepo::new(repo.clone())));
     let service_permission =
         PermissionService::new(Service::new(PermissionRepo::new(repo.clone())));
+    let service_role_permission =
+        RolePermissionService::new(Service::new(RolePermissionRepo::new(repo.clone())));
     let service_project = ProjectService::new(Service::new(ProjectRepo::new(repo.clone())));
     let service_task = TaskService::new(Service::new(TaskRepo::new(repo.clone())));
 
@@ -74,11 +82,17 @@ fn main() -> Result<(), AppErr> {
     let membership_router = MembershipRoutes::routes().with_state(MembershipState {
         service: Arc::new(service_membership),
     });
+    let global_role_router = GlobalRoleRoutes::routes().with_state(GlobalRoleState {
+        service: Arc::new(service_global_role),
+    });
     let role_router = RoleRoutes::routes().with_state(RoleState {
         service: Arc::new(service_role),
     });
     let permission_router = PermissionRoutes::routes().with_state(PermissionState {
         service: Arc::new(service_permission),
+    });
+    let role_permission_router = RolePermissionRoutes::routes().with_state(RolePermissionState {
+        service: Arc::new(service_role_permission),
     });
     let project_router = ProjectRoutes::routes().with_state(ProjectState {
         service: Arc::new(service_project),
@@ -92,10 +106,12 @@ fn main() -> Result<(), AppErr> {
         let route = Router::new()
             .merge(health_route())
             .nest("/api/user", user_router)
+            .nest("/api/global-role", global_role_router)
             .nest("/api/organization", org_router)
             .nest("/api/membership", membership_router)
             .nest("/api/role", role_router)
             .nest("/api/permission", permission_router)
+            .nest("/api/role-permission", role_permission_router)
             .nest("/api/project", project_router)
             .nest("/api/task", task_router);
 

@@ -6,7 +6,7 @@ API REST en Rust para gestión multi-tenant. Atlas-Core expone el CRUD administr
 
 **Implementado**
 
-- CRUD administrativo de usuarios, organizaciones, membresías, roles, permisos, proyectos y tareas.
+- CRUD administrativo de usuarios, roles globales, organizaciones, membresías, roles, permisos, relaciones rol-permiso, proyectos y tareas.
 - Roles globales (`global_roles`) asignados a usuarios mediante `users.global_role_id`.
 - Contraseñas con Argon2id sobre la contraseña normalizada a NFC, aplicando la política compartida de 15 a 128 caracteres Unicode.
 - Correos cifrados con AES-256-GCM y búsqueda mediante índice ciego HMAC-SHA256.
@@ -51,13 +51,14 @@ La API escucha en `0.0.0.0:8080`.
 | GET / POST | `/api/{recurso}` | Listar / crear. |
 | GET / PATCH / DELETE | `/api/{recurso}/{id}` | Obtener / actualizar / eliminar. |
 
-Recursos: `user`, `organization`, `membership`, `role`, `permission`, `project`, `task`.
+Recursos: `user`, `global-role`, `organization`, `membership`, `role`, `permission`, `role-permission`, `project`, `task`.
 
 Notas:
 
 - Atlas-Core no expone `/api/user/login`; el login y los JWT se gestionan en Atlas-Tenant.
 - Las respuestas de escritura no tienen cuerpo; `POST` devuelve `201 Created` salvo en `user`, que devuelve `200 OK`. Los errores de la aplicación devuelven solo el código HTTP.
-- `POST /api/user` acepta `global_role_id` opcional; si se omite, asigna el rol global `cliente`. La contraseña debe tener entre 15 y 128 caracteres Unicode tras normalización NFC.
+- `POST /api/user` acepta `global_role_id` opcional; si se omite, asigna el rol global `cliente`. El correo debe ser un correo simple válido (sin nombre visible ni espacios alrededor) y la contraseña debe tener entre 15 y 128 caracteres Unicode tras normalización NFC, igual que Atlas-Tenant.
+- Los nombres de organización admiten hasta 120 caracteres; los de roles, permisos y roles globales hasta 80. La relación rol-permiso valida que rol y permiso pertenezcan a la misma organización.
 - `users.status` solo admite `Active`, `Pending` e `Inactive`; si se omite o llega vacío en la creación se usa `Pending`.
 - `DELETE /api/user/{id}` marca al usuario como `Inactive`. `DELETE /api/organization/{id}` pone `status = false`. El resto elimina la fila.
 - `PATCH /api/user/{id}` recibe el mismo cuerpo que la creación; los campos vacíos no se modifican y `global_role_id` solo se cambia si viene informado.
