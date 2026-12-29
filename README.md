@@ -12,11 +12,13 @@ API REST en Rust para gestión multi-tenant. Atlas-Core expone el CRUD administr
 - Correos cifrados con AES-256-GCM y búsqueda mediante índice ciego HMAC-SHA256.
 - Validación de que el rol de una membresía pertenece a su organización.
 - Estados de usuario normalizados a `Active`, `Pending` e `Inactive`.
+- Validación de JWT HS256 emitidos por Atlas-Tenant (`Authorization: Bearer`) con `JWT_KEY`, validando firma, `alg`, `typ`, `sub` y `exp`; solo el rol global `superadmin`/`admin` del claim `role` accede al CRUD administrativo (`403` para el resto).
+- Contexto RLS por solicitud: transacción PostgreSQL con `app.current_user_id`, `app.current_organization_id` y `app.is_superadmin` establecidos con alcance local, usando el rol `atlas_app` (sin `BYPASSRLS`).
 
 **Trabajo posterior**
 
-- Autenticación y autorización en Atlas-Core: no se emiten tokens, no se valida JWT y todos los endpoints administrativos son públicos. El login y la emisión de JWT pertenecen a Atlas-Tenant.
-- Aislamiento RLS, transacciones, auditoría y migraciones versionadas.
+- El login y la emisión de JWT siguen siendo de Atlas-Tenant.
+- Auditoría, pruebas de integración y migraciones versionadas en el repositorio.
 - Pruebas de integración con PostgreSQL.
 
 ## Stack
@@ -32,6 +34,7 @@ Variables en `.env` (excluido de Git):
 | `DATABASE_URL` | Cadena de conexión a PostgreSQL. |
 | `AES_KEY` | Clave AES-256 en hexadecimal; 64 caracteres. |
 | `HMAC_KEY` | Clave HMAC-SHA256 en hexadecimal; 64 caracteres. |
+| `JWT_KEY` | Clave HS256 compartida con Atlas-Tenant en hexadecimal; 64 caracteres. |
 
 El esquema SQL no está versionado en el repositorio (`*.sql` está en `.gitignore`). Atlas-Core espera las tablas `global_roles`, `users`, `organization`, `membership`, `role`, `permission`, `role_permission`, `project` y `task`. El SQL de seed de roles globales y los refuerzos de integridad recomendados están en [docs/MIGRATIONS.md](docs/MIGRATIONS.md).
 
@@ -55,7 +58,8 @@ Recursos: `user`, `global-role`, `organization`, `membership`, `role`, `permissi
 
 Notas:
 
-- Atlas-Core no expone `/api/user/login`; el login y los JWT se gestionan en Atlas-Tenant.
+- Todas las rutas `/api/*` excepto `/api/health` requieren `Authorization: Bearer <jwt>` emitido por Atlas-Tenant con rol global `superadmin`/`admin` (`401` sin token válido, `403` para otros roles). La organización activa se indica opcionalmente con `X-Atlas-Organization-Id` (UUID); RLS valida la membresía contra la base. Cada solicitud ejecuta su operación en una transacción con el contexto RLS local y la confirma solo si la respuesta es exitosa.
+- Atlas-Core no expone `/api/user/login`; el login y la emisión de los JWT se gestionan en Atlas-Tenant.
 - Las respuestas de escritura no tienen cuerpo; `POST` devuelve `201 Created` salvo en `user`, que devuelve `200 OK`. Los errores de la aplicación devuelven solo el código HTTP.
 - `POST /api/user` acepta `global_role_id` opcional; si se omite, asigna el rol global `cliente`. El correo debe ser un correo simple válido (sin nombre visible ni espacios alrededor) y la contraseña debe tener entre 15 y 128 caracteres Unicode tras normalización NFC, igual que Atlas-Tenant.
 - Los nombres de organización admiten hasta 120 caracteres; los de roles, permisos y roles globales hasta 80. La relación rol-permiso valida que rol y permiso pertenezcan a la misma organización.

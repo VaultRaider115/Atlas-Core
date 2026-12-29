@@ -86,7 +86,7 @@ El flujo es conceptual. Los endpoints públicos y protegidos deben diferenciarse
 
 ### 5.1 JSON Web Tokens (JWT)
 
-La autenticación, el login, la emisión y la validación de JWT pertenecen a Atlas-Tenant (Go), que comparte la base de datos con Atlas-Core. Atlas-Core no expone un endpoint de login ni emite tokens; su API administrativa es pública en esta fase.
+El login y la emisión de JWT pertenecen a Atlas-Tenant (Go), que comparte la base de datos con Atlas-Core. Atlas-Core no expone un endpoint de login ni emite tokens; valida los JWT HS256 recibidos en `Authorization: Bearer` con la clave compartida `JWT_KEY` (firma, `alg`, `typ`, `sub`, `exp`) y deriva el usuario y el rol global (`superadmin`/`admin`) desde el token. La organización activa se indica con `X-Atlas-Organization-Id` y RLS verifica la membresía contra la base.
 
 La API utilizará JWT como mecanismo de autenticación para solicitudes protegidas, sujeto a la configuración definitiva de la implementación.
 
@@ -362,13 +362,11 @@ Implementado:
 - Hash de contraseñas con Argon2id y política compartida UTF-8/NFC/15–128 caracteres (`src/security/argon2id.rs`, `src/security/password.rs`).
 - Cifrado de correos con AES-256-GCM e índice ciego HMAC-SHA256 para búsqueda (`src/security/aes.rs`, `src/security/hmac.rs`).
 - Roles globales en `users.global_role_id`, validación del rol por organización en membresías y estados de usuario `Active`/`Pending`/`Inactive`.
-- El login y los JWT están delegados en Atlas-Tenant; Atlas-Core no expone `/api/user/login`.
+- El login y la emisión de JWT están delegados en Atlas-Tenant; Atlas-Core no expone `/api/user/login` y valida los JWT HS256 con `JWT_KEY` compartida.
+- Transacciones por solicitud en Atlas-Core con `app.current_user_id`, `app.current_organization_id` y `app.is_superadmin` locales a la transacción, sobre el rol PostgreSQL `atlas_app` sujeto a RLS y `FORCE ROW LEVEL SECURITY` (políticas y privilegios definidos en la base compartida).
 
 Pendiente (no implementado):
 
-- Autenticación y emisión de tokens JWT.
-- Autorización basada en roles y permisos sobre endpoints.
-- Políticas RLS y privilegios reducidos en PostgreSQL.
 - Auditoría transaccional y límites de solicitudes.
 
 Antes de considerar la arquitectura lista para producción, se deberán validar, como mínimo:

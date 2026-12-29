@@ -20,7 +20,7 @@ use tokio::{net::TcpListener, runtime};
 use crate::{
     common::{
         GlobalRoleState, MembershipState, OrgState, PermissionState, ProjectState, Repo,
-        RolePermissionState, RoleState, Route, Service, TaskState, UserState,
+        RolePermissionState, RoleState, Route, Service, TaskState, UserState, require_session,
     },
     global_role::{GlobalRoleRepo, GlobalRoleRoutes, GlobalRoleService},
     health::health_route,
@@ -30,7 +30,7 @@ use crate::{
     project::{ProjectRepo, ProjectRoutes, ProjectService},
     role::{RoleRepo, RoleRoutes, RoleService},
     role_permission::{RolePermissionRepo, RolePermissionRoutes, RolePermissionService},
-    security::{aes::AES_KEY, hmac::HMAC_KEY},
+    security::{aes::AES_KEY, hmac::HMAC_KEY, jwt::JWT_KEY},
     task::{TaskRepo, TaskRoutes, TaskService},
     user::{UserRepo, UserRoutes, UserService},
 };
@@ -52,6 +52,7 @@ fn main() -> Result<(), AppErr> {
 
     let _ = &*HMAC_KEY;
     let _ = &*AES_KEY;
+    let _ = &*JWT_KEY;
 
     let conf = from_env()?;
 
@@ -103,8 +104,7 @@ fn main() -> Result<(), AppErr> {
 
     runtime.block_on(async move {
         let listen = TcpListener::bind("0.0.0.0:8080").await?;
-        let route = Router::new()
-            .merge(health_route())
+        let admin_router = Router::new()
             .nest("/api/user", user_router)
             .nest("/api/global-role", global_role_router)
             .nest("/api/organization", org_router)
@@ -113,7 +113,13 @@ fn main() -> Result<(), AppErr> {
             .nest("/api/permission", permission_router)
             .nest("/api/role-permission", role_permission_router)
             .nest("/api/project", project_router)
-            .nest("/api/task", task_router);
+            .nest("/api/task", task_router)
+            .layer(axum::middleware::from_fn_with_state(
+                repo.clone(),
+                require_session,
+            ));
+
+        let route = Router::new().merge(health_route()).merge(admin_router);
 
         axum::serve(listen, route).await?;
         Ok::<(), std::io::Error>(())

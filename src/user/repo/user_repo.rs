@@ -19,9 +19,11 @@ impl UserRepo {
 
     #[instrument(err)]
     pub async fn global_role_exists(&self, id: Uuid) -> Result<bool, UserRepoError> {
+        let mut guard = self.repo.lock_tx().await;
+        let tx = guard.as_mut().expect("Sesión sin transacción activa");
         let result = query_scalar::<_, Uuid>("SELECT id FROM global_roles WHERE id = $1")
             .bind(id)
-            .fetch_optional(self.repo.get_pool())
+            .fetch_optional(&mut **tx)
             .await
             .map_err(map_db_error)?;
 
@@ -33,9 +35,11 @@ impl UserRepo {
         &self,
         name: &str,
     ) -> Result<Option<Uuid>, UserRepoError> {
+        let mut guard = self.repo.lock_tx().await;
+        let tx = guard.as_mut().expect("Sesión sin transacción activa");
         query_scalar::<_, Uuid>("SELECT id FROM global_roles WHERE name = $1")
             .bind(name)
-            .fetch_optional(self.repo.get_pool())
+            .fetch_optional(&mut **tx)
             .await
             .map_err(map_db_error)
     }
@@ -76,19 +80,23 @@ impl Repository<UserModel> for UserRepo {
 
     #[instrument(err)]
     async fn get_all(&self) -> Result<Vec<UserModel>, Self::Error> {
+        let mut guard = self.repo.lock_tx().await;
+        let tx = guard.as_mut().expect("Sesión sin transacción activa");
         let consulta = "SELECT u.id, u.first_name, u.last_name, u.email_ciphertext, u.email_hmac, u.password_hash, u.status, u.created_by, u.global_role_id, gr.name AS global_role FROM users u INNER JOIN global_roles gr ON gr.id = u.global_role_id ORDER BY u.created_at";
         query_as::<_, UserModel>(consulta)
-            .fetch_all(self.repo.get_pool())
+            .fetch_all(&mut **tx)
             .await
             .map_err(map_db_error)
     }
 
     #[instrument(err)]
     async fn get_by_id(&self, id: uuid::Uuid) -> Result<UserModel, Self::Error> {
+        let mut guard = self.repo.lock_tx().await;
+        let tx = guard.as_mut().expect("Sesión sin transacción activa");
         let consulta = "SELECT u.id, u.first_name, u.last_name, u.email_ciphertext, u.email_hmac, u.password_hash, u.status, u.created_by, u.global_role_id, gr.name AS global_role FROM users u INNER JOIN global_roles gr ON gr.id = u.global_role_id WHERE u.id = $1";
         let result = query_as::<_, UserModel>(consulta)
             .bind(id)
-            .fetch_optional(self.repo.get_pool())
+            .fetch_optional(&mut **tx)
             .await
             .map_err(map_db_error)?;
 
@@ -100,6 +108,8 @@ impl Repository<UserModel> for UserRepo {
 
     #[instrument(err)]
     async fn create(&self, data: UserModel) -> Result<(), Self::Error> {
+        let mut guard = self.repo.lock_tx().await;
+        let tx = guard.as_mut().expect("Sesión sin transacción activa");
         let command = "INSERT INTO users (first_name, last_name, email_ciphertext, email_hmac, password_hash, status, created_by, global_role_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)";
         query(command)
             .bind(data.get_first_name())
@@ -110,7 +120,7 @@ impl Repository<UserModel> for UserRepo {
             .bind(data.get_status())
             .bind(data.get_created_by())
             .bind(data.get_global_role_id())
-            .execute(self.repo.get_pool())
+            .execute(&mut **tx)
             .await
             .map(|_| ())
             .map_err(map_db_error)
@@ -118,6 +128,8 @@ impl Repository<UserModel> for UserRepo {
 
     #[instrument(err)]
     async fn update(&self, id: uuid::Uuid, data: UserModel) -> Result<(), Self::Error> {
+        let mut guard = self.repo.lock_tx().await;
+        let tx = guard.as_mut().expect("Sesión sin transacción activa");
         let mut it: u8 = 0;
         let mut query = QueryBuilder::<Postgres>::new("UPDATE users SET ");
         {
@@ -186,7 +198,7 @@ impl Repository<UserModel> for UserRepo {
 
         let result = query
             .build()
-            .execute(self.repo.get_pool())
+            .execute(&mut **tx)
             .await
             .map_err(map_db_error)?;
 
@@ -199,11 +211,13 @@ impl Repository<UserModel> for UserRepo {
 
     #[instrument(err)]
     async fn delete(&self, id: uuid::Uuid) -> Result<(), Self::Error> {
+        let mut guard = self.repo.lock_tx().await;
+        let tx = guard.as_mut().expect("Sesión sin transacción activa");
         let command = "UPDATE users SET status = 'Inactive' WHERE id = $1";
 
         let result = query(command)
             .bind(id)
-            .execute(self.repo.get_pool())
+            .execute(&mut **tx)
             .await
             .map_err(map_db_error)?;
 

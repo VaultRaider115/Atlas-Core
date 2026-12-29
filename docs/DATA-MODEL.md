@@ -6,7 +6,7 @@ Este documento define el modelo de datos de Atlas, incluyendo las entidades prin
 
 El modelo utiliza PostgreSQL como sistema de gestión de bases de datos, de acuerdo con la decisión registrada en [ADR-001](decisions/ADR-001-postgresql.md).
 
-Este documento describe el modelo de datos de Atlas. Las entidades y sus relaciones están implementadas en el código; las políticas RLS y el esquema de auditoría quedan pendientes.
+Este documento describe el modelo de datos de Atlas. Las entidades, sus relaciones y las políticas RLS compartidas con Atlas-Tenant están implementadas; el esquema de auditoría queda pendiente.
 
 ## 2. Principios de diseño
 
@@ -511,5 +511,5 @@ Quedan pendientes o requieren validación adicional:
 - El catálogo de permisos personalizados por organización frente a un catálogo global.
 - Los estados válidos de membresías y organizaciones.
 - La política de normalización de correos electrónicos.
-- El esquema de auditoría, migraciones versionadas y políticas RLS.
-- La aplicación efectiva en la base compartida de las restricciones compuestas, el trigger de `role_permission` y los índices recomendados en [MIGRATIONS.md](MIGRATIONS.md).
+- El esquema de auditoría y las migraciones versionadas en este repositorio.
+- Las políticas RLS, el rol `atlas_app` y los refuerzos de integridad ya están aplicados en la base compartida; los archivos SQL de migración se mantienen en el repositorio de Atlas-Tenant.

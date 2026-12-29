@@ -198,7 +198,7 @@ Las pruebas de seguridad deberán ejecutarse con un rol de base de datos equival
 
 La arquitectura y el diseño de software están completos. El repositorio está terminado con el alcance definido en [ADR-005](decisions/ADR-005-administrative-crud.md): el CRUD administrativo.
 
-Los controles de seguridad descritos en este documento y en [SECURITY.md](SECURITY.md) no forman parte de esta entrega y quedan como trabajo posterior.
+Los controles de seguridad descritos en este documento y en [SECURITY.md](SECURITY.md) quedan como trabajo posterior, salvo el contexto RLS transaccional de Atlas-Core y las políticas compartidas ya aplicadas en PostgreSQL.
 
 ## Flujo de trabajo de una solicitud protegida
 
